@@ -1,0 +1,44 @@
+@startuml
+title Activity Diagram UC-15: Checkout Transaksi (Order Splitting per Toko)
+
+|Pembeli (Customer)|
+start
+:Klik "Checkout" dari keranjang dengan minimal 1 item tercentang;
+
+|Sistem TokoKita|
+|Database MySQL|
+:Ambil item keranjang tercentang (dikelompokkan per toko)\ndan daftar user_addresses pembeli;
+|Sistem TokoKita|
+if (Ada item tidak valid / stok habis / toko tutup?) then (Ya)
+    :Tampilkan peringatan item tidak memenuhi syarat\n& arahkan kembali ke keranjang;
+    stop
+else (Tidak)
+    :Tampilkan halaman Checkout\n(daftar pengiriman per toko, alamat utama, pilihan kurir, catatan);
+endif
+
+|Pembeli (Customer)|
+:Pilih alamat pengiriman tujuan;
+:Pilih layanan kurir untuk masing-masing toko & isi catatan pembeli (opsional);
+:Klik "Buat Pesanan & Bayar";
+
+|Sistem TokoKita|
+:Validasi alamat & semua toko sudah memiliki kurir terpilih;
+if (Validasi form lolos?) then (Tidak)
+    :Tampilkan pesan error agar melengkapi pilihan kurir/alamat;
+    stop
+else (Ya)
+    :Jalankan UC-16 (Hitung Ongkos Kirim & Reservasi Stok Atomik);
+    if (Reservasi stok & transaksi DB berhasil?) then (Tidak)
+        :Rollback seluruh transaksi & tampilkan info produk yang stoknya habis;
+        stop
+    else (Ya)
+        |Database MySQL|
+        :Buat 1 record payment_groups (total tagihan gabungan, batas bayar 24 jam);
+        :Loop tiap toko: buat record orders terpisah (order_number unik, status = 'pending_payment'),\norder_items (snapshot harga/nama/berat), & order_status_histories;
+        :Hapus item yang sudah di-checkout dari cart_items;
+        |Sistem TokoKita|
+        :Lanjut ke UC-17 (Bayar Pesanan via Payment Gateway)\natau UC-18 (Transfer Manual jika dipilih);
+    endif
+endif
+stop
+@enduml

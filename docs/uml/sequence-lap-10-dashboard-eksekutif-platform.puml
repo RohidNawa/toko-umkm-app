@@ -1,0 +1,53 @@
+@startuml
+title Sequence Diagram LAP-10: Lihat Dashboard Eksekutif & Grafik Pertumbuhan Platform
+
+autonumber
+actor "Administrator (Admin)" as Admin
+boundary "Admin Dashboard\nView (Blade + Chart.js)" as View
+control "Admin\\Dashboard\nController" as Ctrl
+control "RoleMiddleware\n(role:admin)" as Guard
+control "ReportService" as Svc
+entity "Order, Store, User,\nWithdrawal & Complaint" as Model
+database "MySQL" as DB
+
+Admin -> Ctrl : GET /admin/dashboard?range=current_month|6m|12m
+activate Ctrl
+Ctrl -> Guard : Cek role == 'admin'
+activate Guard
+Guard --> Ctrl : authorized
+deactivate Guard
+
+Ctrl -> Svc : getAdminExecutiveDashboard($range)
+activate Svc
+
+par Eksekusi query KPI & grafik pertumbuhan platform
+    Svc -> Model : Hitung KPI agregat platform (GMV, total komisi, pesanan selesai, toko aktif/pending, pembeli, payout/komplain)
+    Model -> DB : SELECT SUM(subtotal), COUNT(*), ... FROM orders, stores, users, withdrawals, complaints
+else
+    Svc -> Model : Query tren GMV & pendapatan komisi bulanan
+    Model -> DB : SELECT DATE_FORMAT(completed_at,'%Y-%m'), SUM(subtotal), SUM(platform_fee) FROM orders GROUP BY 1
+else
+    Svc -> Model : Query pertumbuhan registrasi Pembeli baru & Toko UMKM baru per bulan
+    Model -> DB : SELECT DATE_FORMAT(created_at,'%Y-%m'), COUNT(*) FROM users/stores GROUP BY 1
+else
+    Svc -> Model : Query distribusi transaksi berdasarkan kategori produk teratas
+    Model -> DB : SELECT categories.name, SUM(order_items.subtotal) FROM order_items JOIN products JOIN categories GROUP BY 1
+end
+
+Svc -> Svc : Konversi dataset agregat ke JSON Multi-Series untuk Chart.js
+Svc --> Ctrl : $executiveData
+deactivate Svc
+
+Ctrl --> View : view('admin.dashboard', compact('executiveData'))
+deactivate Ctrl
+View --> Admin : Render KPI Eksekutif, 3 Grafik Analitik, & Antrean Tugas Prioritas Admin
+
+alt Klik antrean prioritas: Verifikasi Toko Pending
+    Admin -> View : Buka daftar toko pending (Lanjut ke sequence UC-33)
+else Klik antrean prioritas: Proses Payout Pending
+    Admin -> View : Buka antrean payout (Lanjut ke sequence UC-36)
+else Klik antrean prioritas: Lihat Sengketa Komplain
+    Admin -> View : Buka antrean komplain (Lanjut ke sequence UC-37)
+else Selesai memantau
+end
+@enduml

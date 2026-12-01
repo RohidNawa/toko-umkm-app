@@ -1,0 +1,49 @@
+@startuml
+title Sequence Diagram LAP-04: Laporan Peringkat & Performa Produk Terlaris
+
+autonumber
+actor "Pemilik Toko (Seller)" as Seller
+boundary "Top Products View\n(Blade + Chart.js)" as View
+control "Seller\\ReportController" as Ctrl
+control "ReportFilterRequest" as Req
+control "ReportService" as Svc
+entity "OrderItem, Product\n& ProductVariant" as Model
+database "MySQL" as DB
+
+Seller -> Ctrl : GET /seller/reports/top-products?start_date=&end_date=&category_id=&sort=qty|revenue
+activate Ctrl
+Ctrl -> Req : Middleware role:seller & validasi filter tanggal
+activate Req
+
+alt Filter tanggal tidak valid
+    Req --> Ctrl : ValidationException
+    Ctrl --> View : redirect()->back()->withErrors()
+    View --> Seller : Tampilkan pesan error filter
+else Filter valid
+    Req --> Ctrl : validated filters
+    deactivate Req
+    Ctrl -> Svc : getTopProductsReport($store->id, $filters)
+    activate Svc
+    Svc -> Model : Agregasi order_items JOIN orders(completed) JOIN products & variants
+    Model -> DB : SELECT product_id, SUM(qty) AS sold_qty, SUM(subtotal) AS revenue, views_count, avg_rating\nGROUP BY product_id ORDER BY $sort DESC
+    DB --> Model : $productStats
+    Model --> Svc : $productStats
+
+    alt Tidak ada data penjualan produk pada periode tersebut
+        Svc --> Ctrl : empty dataset
+        Ctrl --> View : view('seller.reports.top-products', empty=true)
+        View --> Seller : Tampilkan informasi belum ada produk terjual
+    else Ada data penjualan produk
+        Svc -> Svc : Hitung % kontribusi omzet tiap produk terhadap total omzet toko\n& siapkan JSON Grafik Horizontal Bar Top 10 (Chart.js)
+        Svc --> Ctrl : $reportData
+        Ctrl --> View : view('seller.reports.top-products', compact('reportData'))
+        View --> Seller : Render Grafik Horizontal Bar Top 10 + Tabel Peringkat Lengkap
+    end
+    deactivate Svc
+end
+deactivate Ctrl
+
+opt Pemilik toko ingin mengekspor laporan
+    Seller -> View : Klik "Ekspor PDF" atau "Ekspor Excel" (Lanjut ke sequence UC-38)
+end
+@enduml

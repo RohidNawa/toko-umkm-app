@@ -1,0 +1,59 @@
+@startuml
+title Sequence Diagram UC-19: Proses Webhook & Validasi Signature Bayar
+
+autonumber
+participant "Midtrans Sandbox" as Midtrans
+control "WebhookController" as Ctrl
+control "PaymentService &\nFinanceService (UC-20)" as Svc
+entity "Payment, PaymentGroup,\nOrder & StockMovement" as Model
+control "Notification &\nMail Service" as Notif
+database "MySQL" as DB
+
+Midtrans -> Ctrl : POST /webhooks/midtrans (JSON: order_id, status_code, gross_amount, signature_key, transaction_status)
+activate Ctrl
+Ctrl -> Ctrl : Hitung hash SHA-512(order_id + status_code + gross_amount + ServerKey)
+
+alt Signature tidak cocok
+    Ctrl -> Ctrl : Log::warning('Invalid Midtrans signature')
+    Ctrl --> Midtrans : HTTP 403 Invalid Signature
+else Signature valid
+    Ctrl -> DB : DB::beginTransaction()
+    Ctrl -> Model : PaymentGroup::lockForUpdate()->with(['payment', 'orders.items'])->whereCode($orderId)->first()
+    Model -> DB : SELECT * FROM payment_groups WHERE code = ? FOR UPDATE
+    DB --> Model : $paymentGroup / null
+
+    alt Record tidak ditemukan
+        Ctrl -> DB : DB::rollBack()
+        Ctrl --> Midtrans : HTTP 404 Not Found
+    else Status pembayaran sudah final 'paid' (Idempoten)
+        Ctrl -> DB : DB::rollBack()
+        Ctrl --> Midtrans : HTTP 200 OK (Abaikan duplikasi)
+    else Status transaksi Midtrans == 'settlement' atau 'capture' valid
+        Ctrl -> Model : Update payments (status='paid', paid_at=NOW(), raw_payload) & payment_groups (status='paid')
+        Model -> DB : UPDATE payments, payment_groups
+        loop Untuk setiap order dalam payment_group
+            Ctrl -> Model : Update order.status='paid' & insert order_status_histories
+            Model -> DB : UPDATE orders; INSERT INTO order_status_histories
+            Ctrl -> Svc : recordEscrowIn($order) [UC-20: Catat Saldo Escrow]
+            Svc -> DB : INSERT INTO store_balance_ledgers; UPDATE stores.pending_balance
+        end
+        Ctrl -> DB : DB::commit()
+        Ctrl -> Notif : Kirim notifikasi pesanan baru ke Seller & konfirmasi bayar ke Buyer
+        Notif -> DB : INSERT INTO notifications; Queue Email
+        Ctrl --> Midtrans : HTTP 200 OK
+    else Status transaksi Midtrans == 'expire', 'cancel', atau 'deny'
+        Ctrl -> Model : Update payments & payment_groups status = 'expired'/'cancelled'
+        loop Untuk setiap order dalam payment_group
+            Ctrl -> Model : Update order.status='cancelled' & kembalikan stok varian (+qty) ke stock_movements
+            Model -> DB : UPDATE orders, product_variants; INSERT INTO stock_movements
+        end
+        Ctrl -> DB : DB::commit()
+        Ctrl -> Notif : Kirim notifikasi pembayaran gagal/kedaluwarsa ke Buyer
+        Ctrl --> Midtrans : HTTP 200 OK
+    else Status masih 'pending'
+        Ctrl -> DB : DB::rollBack()
+        Ctrl --> Midtrans : HTTP 200 OK (Pertahankan status pending)
+    end
+end
+deactivate Ctrl
+@enduml

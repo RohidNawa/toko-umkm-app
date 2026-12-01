@@ -1,0 +1,38 @@
+@startuml
+title Activity Diagram UC-30: Input Kurir & Nomor Resi Pengiriman
+
+|Pemilik Toko UMKM (Seller)|
+start
+:Serahkan paket ke ekspedisi & dapatkan nomor resi pengiriman;
+:Buka Detail Pesanan berstatus 'processing' & klik "Kirim Pesanan / Input Resi";
+:Pilih/konfirmasi Nama Kurir, masukkan Nomor Resi,\ndan tanggal kirim (opsional catatan pengiriman);
+:Klik "Simpan & Kirim";
+
+|Sistem TokoKita|
+:Verifikasi OrderPolicy & validasi format nomor resi (tidak kosong, min. 5 karakter);
+if (Validasi lolos?) then (Tidak)
+    :Tampilkan pesan error validasi nomor resi;
+    stop
+else (Ya)
+    |Database MySQL|
+    :Mulai DB::transaction();
+    :Kunci baris order (lockForUpdate());
+    if (Status order == 'processing'?) then (Tidak)
+        :Rollback transaksi & tampilkan error status pesanan tidak valid;
+        stop
+    else (Ya)
+        :Simpan/update record pada tabel shipments\n(order_id, courier_name, tracking_number, shipped_at);
+        :Update order.status = 'shipped', shipped_at = NOW(),\nauto_complete_at = NOW() + 7 hari (dari platform_settings);
+        :Insert riwayat ke order_status_histories;
+        :Commit transaksi;
+        |Sistem TokoKita|
+        fork
+            :Kirim notifikasi in-app ke Pembeli beserta nomor resi;
+        fork again
+            :Kirim email pemberitahuan pengiriman & nomor resi ke Pembeli;
+        end fork
+        :Tampilkan notifikasi "Nomor resi berhasil disimpan, pesanan berstatus Dikirim";
+    endif
+endif
+stop
+@enduml

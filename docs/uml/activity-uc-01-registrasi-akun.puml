@@ -1,0 +1,43 @@
+@startuml
+title Activity Diagram UC-01: Registrasi Akun & Verifikasi Email
+
+|Pengunjung (Guest)|
+start
+:Buka halaman Registrasi TokoKita;
+:Isi formulir (Nama Lengkap, Email,\nNomor HP, Kata Sandi, Konfirmasi Sandi);
+:Klik tombol "Daftar";
+
+|Sistem TokoKita|
+:Validasi format input & kekuatan sandi\n(Laravel Form Request);
+if (Input valid & Email belum terdaftar?) then (Tidak)
+    :Kembalikan pesan error validasi\n(mis. email sudah digunakan / sandi lemah);
+    |Pengunjung (Guest)|
+    :Lihat pesan error & perbaiki input;
+    stop
+else (Ya)
+    :Hash kata sandi menggunakan Bcrypt/Argon2id;
+    |Database MySQL|
+    :Simpan data user baru dengan role = 'customer'\ndan email_verified_at = NULL;
+    |Sistem TokoKita|
+    :Generate signed verification URL\n(berbatas waktu);
+    :Kirim email tautan verifikasi ke alamat email pengguna;
+    :Tampilkan halaman pemberitahuan "Cek Email Verifikasi";
+endif
+
+|Pengunjung (Guest)|
+:Buka email masuk & klik tautan verifikasi;
+
+|Sistem TokoKita|
+:Verifikasi signature & masa berlaku token URL;
+if (Token valid & belum kedaluwarsa?) then (Tidak)
+    :Tampilkan pesan tautan tidak valid/kedaluwarsa\n& sediakan tombol "Kirim Ulang Verifikasi";
+    stop
+else (Ya)
+    |Database MySQL|
+    :Update email_verified_at = NOW();
+    |Sistem TokoKita|
+    :Buat sesi login terautentikasi;
+    :Arahkan pengguna ke halaman Etalase / Dashboard Pembeli;
+endif
+stop
+@enduml

@@ -1,0 +1,49 @@
+@startuml
+title Activity Diagram UC-32: Auto-Cancel Kedaluwarsa & Auto-Complete Pesanan
+
+|Laravel Scheduler (Sistem Otomatis)|
+start
+:Jalankan scheduled command berkala (mis. setiap 15 menit via cron);
+
+|Sistem TokoKita|
+fork
+    :=== Tugas 1: Auto-Cancel Pembayaran Kedaluwarsa ===;
+    |Database MySQL|
+    :Query payment_groups & orders berstatus 'pending_payment'\ndengan expired_at < NOW();
+    while (Masih ada payment_group kedaluwarsa?) is (Ya)
+        :Mulai DB::transaction();
+        :Kunci payment_group & orders terkait (lockForUpdate());
+        if (Masih berstatus 'pending_payment'?) then (Ya)
+            :Update payment_groups.status = 'expired' & payments.status = 'expired';
+            repeat :Untuk tiap order dalam grup;
+                :Update order.status = 'cancelled',\ncancelled_by = 'system', cancellation_reason = 'Melewati batas waktu pembayaran';
+                :Catat order_status_histories;
+                :Kembalikan stok setiap item ke product_variants\n& insert log 'order_expired' ke stock_movements;
+            repeat while (Ada order berikutnya?) is (Ya)
+            ->Tidak;
+            :Kirim notifikasi kedaluwarsa ke Pembeli;
+        endif
+        :Commit transaksi;
+    endwhile (Tidak)
+fork again
+    :=== Tugas 2: Auto-Complete Pesanan Terkirim ===;
+    |Database MySQL|
+    :Query orders berstatus 'shipped'\ndengan auto_complete_at <= NOW() AND tidak ada komplain aktif;
+    while (Masih ada order melewati batas konfirmasi?) is (Ya)
+        :Mulai DB::transaction();
+        :Kunci baris order (lockForUpdate());
+        if (Masih berstatus 'shipped'?) then (Ya)
+            :Update order.status = 'completed', completed_at = NOW(),\ncompleted_by = 'system';
+            :Insert riwayat ke order_status_histories;
+            :Update total_sold produk terkait;
+            :Panggil UC-20 (Rilis saldo escrow ke available_balance toko);
+            :Kirim notifikasi pesanan selesai otomatis ke Pembeli & Pemilik Toko;
+        endif
+        :Commit transaksi;
+    endwhile (Tidak)
+end fork
+
+|Sistem TokoKita|
+:Catat ringkasan eksekusi scheduler ke Laravel log;
+stop
+@enduml

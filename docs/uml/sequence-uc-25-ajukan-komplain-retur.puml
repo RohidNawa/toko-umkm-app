@@ -1,0 +1,65 @@
+@startuml
+title Sequence Diagram UC-25: Ajukan Komplain / Retur Pesanan
+
+autonumber
+actor "Pembeli (Customer)" as Buyer
+boundary "Complaint Form\nView (Blade)" as View
+control "Customer\\Complaint\nController" as Ctrl
+control "OrderPolicy &\nComplaintRequest" as Guard
+control "Laravel Storage" as Storage
+entity "Order & Complaint" as Model
+control "Notification Service" as Notif
+database "MySQL" as DB
+
+Buyer -> Ctrl : GET /orders/{order}/complaints/create
+activate Ctrl
+Ctrl -> Guard : authorize('complain', $order)
+
+alt Status order bukan 'shipped' atau sudah memiliki komplain
+    Guard --> Ctrl : Gagal syarat komplain
+    Ctrl --> View : redirect()->back()->withErrors('Komplain hanya dapat diajukan saat status Dikirim')
+    View --> Buyer : Tampilkan pesan penolakan
+else Memenuhi syarat komplain
+    Guard --> Ctrl : authorized
+    Ctrl --> View : view('customer.complaints.create', compact('order'))
+    View --> Buyer : Tampilkan formulir pengajuan komplain
+end
+deactivate Ctrl
+
+Buyer -> Ctrl : POST /orders/{order}/complaints (issue_type, description, expected_solution, photos[1..3])
+activate Ctrl
+Ctrl -> Guard : ComplaintRequest::validate(description, photos max:3 JPG/PNG max:2MB)
+activate Guard
+
+alt Validasi input atau file bukti gagal
+    Guard --> Ctrl : ValidationException
+    Ctrl --> View : redirect()->back()->withErrors()
+    View --> Buyer : Tampilkan pesan error validasi
+else Validasi lolos
+    Guard --> Ctrl : validated data
+    deactivate Guard
+    Ctrl -> Storage : Simpan 1..3 foto bukti ke storage/app/public/complaints
+    activate Storage
+    Storage --> Ctrl : array $photoPaths
+    deactivate Storage
+
+    Ctrl -> DB : DB::beginTransaction()
+    Ctrl -> Model : Complaint::create(order_id, user_id, store_id, status='open', evidence_photos=$photoPaths)
+    Model -> DB : INSERT INTO complaints (...)
+    Ctrl -> Model : $order->update(['status' => 'complained']) & insert order_status_histories
+    Model -> DB : UPDATE orders SET status='complained'; INSERT INTO order_status_histories
+    Ctrl -> DB : DB::commit()
+
+    par Notifikasi paralel ke Penjual dan Admin
+        Ctrl -> Notif : Kirim notifikasi komplain baru ke Pemilik Toko (UC-31)
+        Notif -> DB : INSERT INTO notifications (seller)
+    else
+        Ctrl -> Notif : Kirim notifikasi sengketa terbuka ke Admin (UC-37)
+        Notif -> DB : INSERT INTO notifications (admins)
+    end
+
+    Ctrl --> View : redirect('/complaints/' . $complaint->id)
+    View --> Buyer : Tampilkan ruang diskusi / pantauan komplain
+end
+deactivate Ctrl
+@enduml

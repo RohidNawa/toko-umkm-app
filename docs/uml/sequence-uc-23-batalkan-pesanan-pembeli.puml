@@ -1,0 +1,52 @@
+@startuml
+title Sequence Diagram UC-23: Batalkan Pesanan (Sebelum Bayar)
+
+autonumber
+actor "Pembeli (Customer)" as Buyer
+boundary "Order Detail\nView (Blade)" as View
+control "Customer\\Order\nController" as Ctrl
+control "OrderPolicy" as Policy
+entity "Order, ProductVariant,\nStockMov & PaymentGroup" as Model
+database "MySQL" as DB
+
+Buyer -> Ctrl : POST /orders/{order}/cancel (cancellation_reason)
+activate Ctrl
+Ctrl -> Policy : authorize('cancel', $order)
+Ctrl -> Ctrl : validate(['cancellation_reason' => 'required|string|max:255'])
+Ctrl -> DB : DB::beginTransaction()
+Ctrl -> Model : Order::lockForUpdate()->with('items')->findOrFail($order->id)
+Model -> DB : SELECT * FROM orders WHERE id = ? FOR UPDATE
+DB --> Model : $lockedOrder
+
+alt Status order bukan 'pending_payment'
+    Ctrl -> DB : DB::rollBack()
+    Ctrl --> View : redirect()->back()->withErrors('Pesanan sudah dibayar atau diproses')
+    View --> Buyer : Tampilkan error pembatalan ditolak
+else Status order masih 'pending_payment'
+    Ctrl -> Model : $lockedOrder->update(['status' => 'cancelled', 'cancelled_by' => 'buyer', 'cancellation_reason' => $reason])
+    Model -> DB : UPDATE orders SET status='cancelled' ...
+    Ctrl -> Model : OrderStatusHistory::create(status='cancelled', note=$reason)
+    Model -> DB : INSERT INTO order_status_histories (...)
+
+    loop Untuk tiap item pada order_items
+        Ctrl -> Model : ProductVariant::lockForUpdate()->find($item->product_variant_id)
+        Model -> DB : SELECT * FROM product_variants WHERE id=? FOR UPDATE
+        Ctrl -> Model : Increment stok (+qty) & insert StockMovement(type='order_cancelled')
+        Model -> DB : UPDATE product_variants SET stock = stock + qty; INSERT INTO stock_movements
+    end
+
+    Ctrl -> Model : Cek apakah semua order dalam payment_group yang sama sudah batal
+    Model -> DB : SELECT COUNT(*) FROM orders WHERE payment_group_id=? AND status != 'cancelled'
+    DB --> Model : $activeSiblingOrders
+
+    alt Semua order dalam payment_group sudah batal ($activeSiblingOrders == 0)
+        Ctrl -> Model : Update payment_groups.status = 'cancelled' & payments.status = 'cancelled'
+        Model -> DB : UPDATE payment_groups, payments SET status = 'cancelled'
+    end
+
+    Ctrl -> DB : DB::commit()
+    Ctrl --> View : redirect()->back()->with('success', 'Pesanan dibatalkan & stok dikembalikan')
+    View --> Buyer : Tampilkan notifikasi pembatalan berhasil
+end
+deactivate Ctrl
+@enduml

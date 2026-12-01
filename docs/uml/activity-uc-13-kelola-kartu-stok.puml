@@ -1,0 +1,55 @@
+@startuml
+title Activity Diagram UC-13: Restock & Kelola Kartu Stok Produk
+
+|Pemilik Toko UMKM (Seller)|
+start
+:Buka menu "Manajemen Stok & Kartu Stok";
+
+|Sistem TokoKita|
+:Verifikasi role:seller & StorePolicy;
+|Database MySQL|
+:Ambil daftar produk/varian beserta stok saat ini & low_stock_threshold;
+|Sistem TokoKita|
+:Tampilkan daftar stok dengan sorotan indikator (Aman / Menipis / Habis);
+
+|Pemilik Toko UMKM (Seller)|
+if (Pilih tindakan?) then (Tambah Stok / Restock)
+    :Pilih produk/varian, masukkan jumlah penambahan stok,\ndan catatan (mis. "Produksi batch baru");
+    :Klik "Simpan Restock";
+    |Sistem TokoKita|
+    :Validasi jumlah > 0 & kepemilikan varian;
+    if (Valid?) then (Ya)
+        |Database MySQL|
+        :DB::transaction(): kunci baris product_variants (lockForUpdate());
+        :Catat stock_before, hitung stock_after = stock_before + qty;
+        :Update stok pada product_variants;
+        :Insert log ke tabel stock_movements\n(type = 'restock', qty = +N, reference = manual);
+        :Commit transaksi;
+        |Sistem TokoKita|
+        :Tampilkan notifikasi stok berhasil ditambah;
+    else (Tidak)
+        :Tampilkan error jumlah harus lebih dari 0;
+    endif
+elseif (Penyesuaian Stok / Opname) then
+    :Pilih produk/varian, masukkan stok fisik baru & alasan penyesuaian;
+    |Sistem TokoKita|
+    :Validasi stok baru >= 0 & alasan wajib diisi;
+    if (Valid?) then (Ya)
+        |Database MySQL|
+        :DB::transaction(): lockForUpdate(), hitung selisih (stock_new - stock_old);
+        :Update stok di product_variants & insert stock_movements\n(type = 'adjustment');
+        :Commit transaksi;
+        |Sistem TokoKita|
+        :Tampilkan notifikasi penyesuaian stok tercatat;
+    else (Tidak)
+        :Tampilkan pesan error validasi;
+    endif
+else (Lihat Riwayat Kartu Stok)
+    :Pilih produk/varian & filter rentang tanggal;
+    |Database MySQL|
+    :Query stock_movements terurut kronologis;
+    |Sistem TokoKita|
+    :Tampilkan tabel mutasi stok (waktu, jenis, +/-, awal, akhir, referensi);
+endif
+stop
+@enduml

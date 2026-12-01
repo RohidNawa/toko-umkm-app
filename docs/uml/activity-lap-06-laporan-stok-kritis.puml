@@ -1,0 +1,29 @@
+@startuml
+title Activity Diagram LAP-06: Laporan Status Persediaan & Stok Kritis
+
+|Pemilik Toko UMKM (Seller)|
+start
+:Buka menu "Laporan -> Persediaan & Stok Kritis"\n(atau klik widget peringatan stok pada Dashboard);
+:Pilih filter (Kategori Produk, Status Stok: Semua / Aman / Menipis / Habis);
+
+|Sistem TokoKita (ReportService)|
+:Verifikasi role:seller & StorePolicy;
+
+|Database MySQL|
+:Query products JOIN product_variants JOIN categories\nuntuk store_id terkait (non-deleted);
+:Evaluasi status tiap SKU:\n- stock == 0 -> 'Habis'\n- stock <= low_stock_threshold -> 'Menipis'\n- else -> 'Aman';
+:Hitung estimasi nilai aset persediaan = SUM(stock * price);
+
+|Sistem TokoKita (ReportService)|
+:Tampilkan kartu ringkasan jumlah SKU (Total, Aman, Menipis, Habis)\n& total estimasi nilai aset stok;
+:Render tabel status persediaan dengan sorotan warna per status stok;
+
+|Pemilik Toko UMKM (Seller)|
+if (Pilih aksi lanjutan?) then (Restock Cepat)
+    :Klik "Tambah Stok" pada SKU kritis -> Lanjut ke UC-13;
+elseif (Ekspor untuk Stok Opname) then
+    :Klik "Ekspor PDF" atau "Ekspor Excel" -> Lanjut ke UC-38;
+else (Selesai)
+endif
+stop
+@enduml

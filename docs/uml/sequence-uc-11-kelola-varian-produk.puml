@@ -1,0 +1,78 @@
+@startuml
+title Sequence Diagram UC-11: Kelola Varian Produk (Ukuran/Warna, SKU, Harga)
+
+autonumber
+actor "Pemilik Toko (Seller)" as Seller
+boundary "Product Variant\nView (Blade)" as View
+control "Seller\\Variant\nController" as Ctrl
+control "ProductPolicy &\nVariantRequest" as Guard
+entity "ProductVariant &\nStockMovement" as Model
+database "MySQL" as DB
+
+Seller -> Ctrl : GET /seller/products/{product}/variants
+activate Ctrl
+Ctrl -> Guard : authorize('update', $product)
+activate Guard
+Guard --> Ctrl : authorized
+deactivate Guard
+Ctrl -> Model : $product->variants()->active()->get()
+Model -> DB : SELECT * FROM product_variants WHERE product_id = ? AND deleted_at IS NULL
+DB --> Model : $variants
+Ctrl --> View : view('seller.products.variants', compact('product', 'variants'))
+deactivate Ctrl
+View --> Seller : Tampilkan daftar varian aktif produk
+
+alt Aksi Varian: Tambah / Generate Varian
+    Seller -> Ctrl : POST /seller/products/{product}/variants (atribut, SKU, harga, stok, berat)
+    activate Ctrl
+    Ctrl -> Guard : validate(kombinasi atribut & SKU unik, harga > 0, stok >= 0)
+    alt Validasi gagal
+        Guard --> Ctrl : ValidationException
+        Ctrl --> View : redirect()->back()->withErrors()
+        View --> Seller : Tampilkan error duplikasi SKU / nilai tidak valid
+    else Validasi lolos
+        Ctrl -> DB : DB::beginTransaction()
+        Ctrl -> Model : ProductVariant::create($variantData)
+        Model -> DB : INSERT INTO product_variants (...)
+        Ctrl -> Model : StockMovement::create(type='initial', stock_before=0, stock_after=stok)
+        Model -> DB : INSERT INTO stock_movements (...)
+        Ctrl -> Model : Nonaktifkan varian default jika beralih ke mode multi-varian
+        Model -> DB : UPDATE product_variants SET is_active=0 WHERE is_default=1
+        Ctrl -> DB : DB::commit()
+        Ctrl --> View : redirect()->back()->with('success', 'Varian berhasil ditambahkan')
+        View --> Seller : Tampilkan notifikasi sukses
+    end
+    deactivate Ctrl
+
+else Aksi Varian: Ubah Harga / Status Varian
+    Seller -> Ctrl : PUT /seller/variants/{variant}
+    activate Ctrl
+    Ctrl -> Guard : authorize('update', $product) & cek minimal 1 varian tetap aktif
+    alt Valid
+        Ctrl -> Model : $variant->update($data)
+        Model -> DB : UPDATE product_variants SET ... WHERE id = ?
+        Ctrl --> View : redirect()->back()->with('success', 'Varian diperbarui')
+        View --> Seller : Tampilkan notifikasi perubahan tersimpan
+    else Tidak valid
+        Ctrl --> View : redirect()->back()->withErrors()
+        View --> Seller : Tampilkan pesan error
+    end
+    deactivate Ctrl
+
+else Aksi Varian: Nonaktifkan / Hapus Varian
+    Seller -> Ctrl : DELETE /seller/variants/{variant}
+    activate Ctrl
+    Ctrl -> DB : SELECT COUNT(*) FROM product_variants WHERE product_id=? AND deleted_at IS NULL
+    DB --> Ctrl : $activeCount
+    alt Masih ada >= 1 varian lain tersisa
+        Ctrl -> Model : $variant->delete() [SoftDelete]
+        Model -> DB : UPDATE product_variants SET deleted_at = NOW() WHERE id = ?
+        Ctrl --> View : redirect()->back()->with('success', 'Varian dinonaktifkan')
+        View --> Seller : Tampilkan notifikasi varian dinonaktifkan
+    else Hanya tersisa 1 varian
+        Ctrl --> View : redirect()->back()->withErrors('Minimal 1 varian wajib aktif')
+        View --> Seller : Tolak penghapusan varian
+    end
+    deactivate Ctrl
+end
+@enduml

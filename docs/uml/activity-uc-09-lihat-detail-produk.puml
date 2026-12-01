@@ -1,0 +1,38 @@
+@startuml
+title Activity Diagram UC-09: Lihat Detail Produk, Varian & Ulasan
+
+|Pengunjung / Pembeli (Guest/Buyer)|
+start
+:Klik salah satu kartu produk di etalase atau halaman toko;
+
+|Sistem TokoKita|
+|Database MySQL|
+:Cari produk berdasarkan slug & pastikan status aktif (bukan deleted);
+if (Produk ditemukan & toko valid?) then (Tidak)
+    |Sistem TokoKita|
+    :Tampilkan halaman 404 "Produk tidak tersedia";
+    stop
+else (Ya)
+    :Tambah counter views_count (+1) secara asinkron/atomic;
+    :Ambil relasi product_images, product_variants,\nstore (rating & kota), dan reviews terbaru (pagination);
+    |Sistem TokoKita|
+    :Evaluasi apakah promo produk sedang aktif berdasarkan tanggal saat ini;
+    :Tampilkan halaman Detail Produk\n(galeri foto, harga normal/promo, stok, varian, deskripsi,\ninformasi toko, & daftar ulasan pembeli);
+endif
+
+|Pengunjung / Pembeli (Guest/Buyer)|
+if (Produk memiliki varian?) then (Ya)
+    :Klik pilihan varian (mis. Ukuran / Warna);
+    |Sistem TokoKita|
+    :Perbarui tampilan harga, SKU, dan ketersediaan stok\nsesuai varian yang dipilih;
+endif
+
+|Pengunjung / Pembeli (Guest/Buyer)|
+if (Ingin lanjut ke aksi?) then (Tambah ke Keranjang)
+    :Lanjut ke Use Case UC-14 (Kelola Keranjang);
+elseif (Kunjungi Toko) then
+    :Buka halaman profil & katalog internal toko terkait;
+else (Selesai Membaca)
+endif
+stop
+@enduml

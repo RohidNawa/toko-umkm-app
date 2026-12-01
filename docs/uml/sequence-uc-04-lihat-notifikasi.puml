@@ -1,0 +1,64 @@
+@startuml
+title Sequence Diagram UC-04: Lihat Notifikasi In-App
+
+autonumber
+actor "Pengguna Terautentikasi" as AuthUser
+boundary "Header / Notification\nView (Blade)" as View
+control "Notification\nController" as Ctrl
+entity "DatabaseNotification\n(Eloquent)" as NotifModel
+database "MySQL" as DB
+
+AuthUser -> View : Buka halaman aplikasi (autentikasi aktif)
+View -> NotifModel : auth()->user()->unreadNotifications()->count()
+activate NotifModel
+NotifModel -> DB : SELECT COUNT(*) FROM notifications WHERE notifiable_id=? AND read_at IS NULL
+DB --> NotifModel : unread_count
+NotifModel --> View : unread_count
+deactivate NotifModel
+View --> AuthUser : Tampilkan badge angka notifikasi belum dibaca
+
+AuthUser -> Ctrl : GET /notifications (Klik ikon lonceng / Semua Notifikasi)
+activate Ctrl
+Ctrl -> NotifModel : auth()->user()->notifications()->paginate(15)
+activate NotifModel
+NotifModel -> DB : SELECT * FROM notifications WHERE notifiable_id=? ORDER BY created_at DESC
+DB --> NotifModel : daftar notifikasi
+NotifModel --> Ctrl : $notifications
+deactivate NotifModel
+Ctrl --> View : view('notifications.index', compact('notifications'))
+deactivate Ctrl
+View --> AuthUser : Render daftar notifikasi
+
+alt Pilih aksi: Klik salah satu notifikasi
+    AuthUser -> Ctrl : GET /notifications/{id}/read
+    activate Ctrl
+    Ctrl -> NotifModel : findOrFail($id) & cek notifiable_id == auth()->id()
+    activate NotifModel
+    alt read_at masih NULL
+        Ctrl -> NotifModel : $notification->markAsRead()
+        NotifModel -> DB : UPDATE notifications SET read_at = NOW() WHERE id = ?
+        DB --> NotifModel : updated
+    end
+    NotifModel --> Ctrl : $notification->data['url']
+    deactivate NotifModel
+    Ctrl --> View : redirect($targetUrl)
+    deactivate Ctrl
+    View --> AuthUser : Arahkan ke halaman target (pesanan/stok/payout)
+
+else Pilih aksi: Tandai semua sudah dibaca
+    AuthUser -> Ctrl : POST /notifications/mark-all-read
+    activate Ctrl
+    Ctrl -> NotifModel : auth()->user()->unreadNotifications->markAsRead()
+    activate NotifModel
+    NotifModel -> DB : UPDATE notifications SET read_at = NOW() WHERE notifiable_id=? AND read_at IS NULL
+    DB --> NotifModel : updated
+    NotifModel --> Ctrl : true
+    deactivate NotifModel
+    Ctrl --> View : redirect()->back()
+    deactivate Ctrl
+    View --> AuthUser : Reset badge notifikasi menjadi 0
+
+else Pilih aksi: Tutup / Selesai
+    AuthUser -> View : Tutup dropdown notifikasi
+end
+@enduml

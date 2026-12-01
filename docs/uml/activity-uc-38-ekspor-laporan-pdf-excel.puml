@@ -1,0 +1,39 @@
+@startuml
+title Activity Diagram UC-38: Ekspor Laporan ke Cetak/PDF & Excel (.xlsx)
+
+|Pemilik Toko UMKM / Admin|
+start
+:Buka salah satu halaman laporan (LAP-02 s.d. LAP-09, LAP-11, atau LAP-12);
+:Terapkan filter laporan (rentang tanggal, status, kategori, atau toko);
+:Klik tombol "Ekspor PDF" atau "Ekspor Excel (.xlsx)";
+
+|Sistem TokoKita (ReportService)|
+:Verifikasi autentikasi & otorisasi peran\n(Seller hanya data store_id miliknya; Admin data lintas toko);
+:Validasi parameter query filter (start_date <= end_date);
+if (Filter valid?) then (Tidak)
+    :Kembalikan pesan error rentang tanggal tidak valid;
+    stop
+endif
+
+|Database MySQL|
+:Jalankan query agregasi & detail laporan sesuai parameter filter\n(tanpa pagination agar seluruh baris periode terekspor);
+
+|Sistem TokoKita (ReportService)|
+:Hitung baris rekapitulasi total (Grand Total / Summary);
+
+if (Format ekspor yang dipilih?) then (Cetak / PDF - DomPDF)
+    :Siapkan metadata kop laporan (Identitas Toko atau Kop TokoKita),\njudul, periode aktif, & waktu cetak;
+    :Render view Blade khusus cetak PDF dengan tabel terformat & page numbering;
+    :Konversi HTML ke PDF menggunakan barryvdh/laravel-dompdf;
+    :Kirim response download/stream "Laporan-{Nama}-{Tanggal}.pdf";
+else (Excel - Maatwebsite Excel)
+    :Petakan koleksi data ke Export Class (FromCollection/FromView,\nWithHeadings, WithColumnFormatting mata uang & tanggal);
+    :Tambahkan baris ringkasan total di baris akhir sheet;
+    :Generate berkas .xlsx menggunakan maatwebsite/excel;
+    :Kirim response download "Laporan-{Nama}-{Tanggal}.xlsx";
+endif
+
+|Pemilik Toko UMKM / Admin|
+:Unduh atau cetak dokumen laporan hasil ekspor;
+stop
+@enduml

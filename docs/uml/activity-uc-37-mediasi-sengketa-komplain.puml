@@ -1,0 +1,58 @@
+@startuml
+title Activity Diagram UC-37: Mediasi & Putuskan Sengketa Komplain/Refund
+
+|Administrator Platform (Admin)|
+start
+:Buka menu "Pusat Resolusi Komplain & Sengketa";
+
+|Sistem TokoKita|
+:Verifikasi Middleware role:admin;
+|Database MySQL|
+:Ambil daftar complaints dengan status 'open' atau 'responded_by_seller';
+|Sistem TokoKita|
+:Tampilkan antrean sengketa pesanan;
+
+|Administrator Platform (Admin)|
+:Pilih salah satu komplain untuk dimediasi;
+
+|Sistem TokoKita|
+|Database MySQL|
+:Ambil detail order, rincian transaksi, bukti foto Pembeli,\ndan tanggapan/bukti Penjual pada complaint_messages;
+|Sistem TokoKita|
+:Tampilkan seluruh bukti secara berdampingan untuk penilaian objektif;
+
+|Administrator Platform (Admin)|
+:Tulis catatan keputusan mediasi Admin;
+if (Keputusan akhir sengketa?) then (Menangkan Pembeli - Setujui Refund)
+    :Pilih "Setujui Refund ke Pembeli";
+    |Database MySQL|
+    :Mulai DB::transaction();
+    :Kunci baris complaint & order (lockForUpdate());
+    :Update complaints.status = 'resolved_refund', resolved_by = admin.id, resolved_at = NOW();
+    :Update order.status = 'refunded' & catat order_status_histories;
+    :Panggil UC-20 (Kurangi pending_balance toko & catat 'escrow_refund');
+    :Commit transaksi;
+    |Sistem TokoKita|
+    fork
+        :Kirim notifikasi persetujuan refund ke Pembeli;
+    fork again
+        :Kirim notifikasi hasil keputusan sengketa ke Pemilik Toko;
+    end fork
+else (Menangkan Toko - Selesaikan Pesanan)
+    :Pilih "Tolak Refund / Selesaikan Pesanan untuk Toko";
+    |Database MySQL|
+    :Mulai DB::transaction();
+    :Kunci baris complaint & order (lockForUpdate());
+    :Update complaints.status = 'resolved_seller', resolved_by = admin.id, resolved_at = NOW();
+    :Update order.status = 'completed', completed_at = NOW(), & catat order_status_histories;
+    :Panggil UC-20 (Rilis dana dari pending_balance ke available_balance toko);
+    :Commit transaksi;
+    |Sistem TokoKita|
+    fork
+        :Kirim notifikasi penutupan komplain ke Pembeli;
+    fork again
+        :Kirim notifikasi pelepasan dana pesanan ke Pemilik Toko;
+    end fork
+endif
+stop
+@enduml

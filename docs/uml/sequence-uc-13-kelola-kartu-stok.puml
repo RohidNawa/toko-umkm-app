@@ -1,0 +1,78 @@
+@startuml
+title Sequence Diagram UC-13: Restock & Kelola Kartu Stok Produk
+
+autonumber
+actor "Pemilik Toko (Seller)" as Seller
+boundary "Stock Management\nView (Blade)" as View
+control "Seller\\Stock\nController" as Ctrl
+control "StockService &\nStorePolicy" as Svc
+entity "ProductVariant &\nStockMovement" as Model
+database "MySQL" as DB
+
+Seller -> Ctrl : GET /seller/stocks
+activate Ctrl
+Ctrl -> Svc : authorize('manage', $store)
+Ctrl -> Model : ProductVariant::whereStore($store->id)->with('product')->get()
+Model -> DB : SELECT product_variants.*, products.low_stock_threshold ...
+DB --> Model : $variants
+Ctrl --> View : view('seller.stocks.index', compact('variants'))
+deactivate Ctrl
+View --> Seller : Tampilkan daftar stok dengan indikator (Aman / Menipis / Habis)
+
+alt Tindakan: Tambah Stok (Restock)
+    Seller -> Ctrl : POST /seller/stocks/{variant}/restock (qty, notes)
+    activate Ctrl
+    Ctrl -> Ctrl : validate(['qty' => 'required|integer|min:1'])
+    alt Jumlah tidak valid (<= 0)
+        Ctrl --> View : redirect()->back()->withErrors('Jumlah harus > 0')
+        View --> Seller : Tampilkan error validasi
+    else Jumlah valid
+        Ctrl -> Svc : restock($variant, $qty, $notes)
+        activate Svc
+        Svc -> DB : DB::beginTransaction()
+        Svc -> Model : ProductVariant::lockForUpdate()->findOrFail($variant->id)
+        Model -> DB : SELECT * FROM product_variants WHERE id=? FOR UPDATE
+        DB --> Model : $lockedVariant (stock_before)
+        Svc -> Model : $lockedVariant->update(['stock' => $stockAfter])
+        Model -> DB : UPDATE product_variants SET stock = stock + qty
+        Svc -> Model : StockMovement::create(type='restock', qty=+N, stock_before, stock_after, notes)
+        Model -> DB : INSERT INTO stock_movements (...)
+        Svc -> DB : DB::commit()
+        Svc --> Ctrl : true
+        deactivate Svc
+        Ctrl --> View : redirect()->back()->with('success', 'Stok berhasil ditambah')
+        View --> Seller : Tampilkan notifikasi restock berhasil
+    end
+    deactivate Ctrl
+
+else Tindakan: Penyesuaian Stok (Opname)
+    Seller -> Ctrl : POST /seller/stocks/{variant}/adjust (new_stock, reason)
+    activate Ctrl
+    Ctrl -> Ctrl : validate(['new_stock' => 'required|integer|min:0', 'reason' => 'required|string'])
+    alt Validasi gagal
+        Ctrl --> View : redirect()->back()->withErrors()
+        View --> Seller : Tampilkan pesan error validasi
+    else Validasi lolos
+        Ctrl -> Svc : adjust($variant, $newStock, $reason)
+        activate Svc
+        Svc -> DB : DB::transaction() + lockForUpdate()
+        Svc -> Model : Hitung selisih (new_stock - old_stock), update product_variants, insert stock_movements (type='adjustment')
+        Model -> DB : UPDATE product_variants; INSERT INTO stock_movements
+        Svc --> Ctrl : true
+        deactivate Svc
+        Ctrl --> View : redirect()->back()->with('success', 'Penyesuaian stok tercatat')
+        View --> Seller : Tampilkan notifikasi sukses
+    end
+    deactivate Ctrl
+
+else Tindakan: Lihat Riwayat Kartu Stok
+    Seller -> Ctrl : GET /seller/stocks/{variant}/movements?from=&to=
+    activate Ctrl
+    Ctrl -> Model : StockMovement::where('product_variant_id', id)->filterDate()->latest()->paginate(20)
+    Model -> DB : SELECT * FROM stock_movements WHERE product_variant_id=? ORDER BY created_at DESC
+    DB --> Model : $movements
+    Ctrl --> View : view('seller.stocks.movements', compact('movements'))
+    deactivate Ctrl
+    View --> Seller : Tampilkan tabel mutasi kartu stok
+end
+@enduml

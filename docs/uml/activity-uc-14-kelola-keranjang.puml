@@ -1,0 +1,69 @@
+@startuml
+title Activity Diagram UC-14: Kelola Keranjang Belanja Multi-Toko
+
+|Pembeli (Customer)|
+start
+if (Dari halaman mana?) then (Halaman Detail Produk)
+    :Pilih varian produk & tentukan kuantitas;
+    :Klik "Tambah ke Keranjang";
+    |Sistem TokoKita|
+    :Cek apakah pengguna sudah login;
+    if (Sudah login?) then (Tidak)
+        :Arahkan ke halaman Login;
+        stop
+    else (Ya)
+        |Database MySQL|
+        :Ambil data produk, varian, & toko pemilik produk;
+        |Sistem TokoKita|
+        if (Pemilik toko == user yang login?) then (Ya)
+            :Tolak aksi ("Anda tidak dapat membeli produk dari toko sendiri");
+            stop
+        elseif (Toko tutup/suspended atau produk tidak aktif?) then (Ya)
+            :Tampilkan pesan produk/toko sedang tidak melayani pembelian;
+            stop
+        elseif (Stok varian mencukupi?) then (Tidak)
+            :Tampilkan peringatan stok tidak mencukupi;
+            stop
+        else (Ya)
+            |Database MySQL|
+            :Ambil atau buat record carts milik user;
+            :Insert atau tambah qty pada cart_items\n(validasi total qty <= stok tersedia);
+            |Sistem TokoKita|
+            :Perbarui badge jumlah item keranjang & tampilkan notifikasi sukses;
+        endif
+    endif
+else (Halaman Keranjang Belanja)
+    :Buka halaman "Keranjang Saya";
+    |Sistem TokoKita|
+    |Database MySQL|
+    :Ambil semua cart_items dikelompokkan per store_id\nbeserta status toko, promo aktif, & stok terbaru;
+    |Sistem TokoKita|
+    :Tampilkan keranjang dikelompokkan per Toko;
+    |Pembeli (Customer)|
+    if (Aksi pada keranjang?) then (Ubah Kuantitas)
+        :Ubah +/- jumlah item;
+        |Sistem TokoKita|
+        if (Qty baru <= stok & >= min_order?) then (Ya)
+            |Database MySQL|
+            :Update qty di cart_items;
+            |Sistem TokoKita|
+            :Hitung ulang subtotal produk & ringkasan keranjang;
+        else (Tidak)
+            :Kembalikan ke batas stok tersedia & tampilkan peringatan;
+        endif
+    elseif (Centang / Pilih Item) then
+        :Centang/batal centang item atau pilih semua per toko;
+        |Sistem TokoKita|
+        :Update is_selected pada cart_items & hitung total estimasi;
+    elseif (Hapus Item) then
+        :Klik ikon hapus pada item;
+        |Database MySQL|
+        :Hapus baris dari cart_items;
+        |Sistem TokoKita|
+        :Perbarui tampilan keranjang;
+    else (Lanjut ke Checkout)
+        :Klik tombol "Checkout" untuk item tercentang\n(Lanjut ke UC-15);
+    endif
+endif
+stop
+@enduml

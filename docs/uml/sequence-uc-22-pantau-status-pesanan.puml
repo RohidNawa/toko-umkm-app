@@ -1,0 +1,52 @@
+@startuml
+title Sequence Diagram UC-22: Pantau Status & Riwayat Pesanan
+
+autonumber
+actor "Pembeli (Customer)" as Buyer
+boundary "Customer Order\nView (Blade)" as View
+control "Customer\\Order\nController" as Ctrl
+control "OrderPolicy" as Policy
+entity "Order, OrderItem,\nShipment & History" as Model
+database "MySQL" as DB
+
+Buyer -> Ctrl : GET /orders?status=all
+activate Ctrl
+Ctrl -> Model : Order::where('user_id', auth()->id())->filterStatus($status)->with('store')->latest()->paginate(10)
+Model -> DB : SELECT orders.*, stores.name FROM orders WHERE user_id = ? LIMIT 10
+DB --> Model : $orders
+Ctrl --> View : view('customer.orders.index', compact('orders'))
+deactivate Ctrl
+View --> Buyer : Tampilkan daftar ringkas pesanan per tab status
+
+Buyer -> Ctrl : GET /orders/{orderNumber}
+activate Ctrl
+Ctrl -> Model : Order::where('order_number', $orderNumber)->firstOrFail()
+Ctrl -> Policy : authorize('view', $order) [orders.user_id == auth()->id()]
+activate Policy
+
+alt Pengguna tidak berhak mengakses pesanan
+    Policy --> Ctrl : AuthorizationException
+    Ctrl --> View : abort(403)
+    View --> Buyer : Tampilkan HTTP 403 Forbidden
+else Otorisasi valid
+    Policy --> Ctrl : authorized
+    deactivate Policy
+    Ctrl -> Model : $order->load(['items', 'paymentGroup.payment', 'shipment', 'statusHistories', 'store'])
+    Model -> DB : SELECT order_items.*, payments.*, shipments.*, order_status_histories.*
+    DB --> Model : detail lengkap pesanan
+    Ctrl --> View : view('customer.orders.show', compact('order'))
+    View --> Buyer : Render detail pesanan, timeline status, & tombol aksi sesuai status
+end
+deactivate Ctrl
+
+alt Aksi lanjutan: Batalkan Pesanan (status pending_payment)
+    Buyer -> View : Klik "Batalkan Pesanan" (Lanjut ke sequence UC-23)
+else Aksi lanjutan: Unduh Faktur PDF
+    Buyer -> View : Klik "Unduh Faktur PDF" (Lanjut ke sequence UC-27)
+else Aksi lanjutan: Konfirmasi Diterima (status shipped)
+    Buyer -> View : Klik "Pesanan Diterima" (Lanjut ke sequence UC-24)
+else Aksi lanjutan: Ajukan Komplain (status shipped)
+    Buyer -> View : Klik "Ajukan Komplain" (Lanjut ke sequence UC-25)
+else Selesai memantau
+end
+@enduml

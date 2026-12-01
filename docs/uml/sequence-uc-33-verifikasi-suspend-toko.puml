@@ -1,0 +1,78 @@
+@startuml
+title Sequence Diagram UC-33: Verifikasi Pengajuan & Suspend Toko UMKM
+
+autonumber
+actor "Administrator (Admin)" as Admin
+boundary "Admin Store\nView (Blade)" as View
+control "Admin\\Store\nController" as Ctrl
+control "RoleMiddleware\n(role:admin)" as Guard
+entity "Store & User\n(Eloquent Model)" as Model
+control "Notification &\nMail Service" as Notif
+database "MySQL" as DB
+
+Admin -> Ctrl : GET /admin/stores?status=pending
+activate Ctrl
+Ctrl -> Guard : Cek role == 'admin'
+Ctrl -> Model : Store::with('owner')->filterStatus($status)->latest()->paginate(15)
+Model -> DB : SELECT stores.*, users.* WHERE stores.status = ?
+DB --> Model : $stores
+Ctrl --> View : view('admin.stores.index', compact('stores'))
+deactivate Ctrl
+View --> Admin : Tampilkan daftar toko & jumlah pengajuan baru
+
+Admin -> Ctrl : GET /admin/stores/{store}
+activate Ctrl
+Ctrl -> Model : Ambil detail profil, kategori, alamat kirim, & rekening bank toko
+Ctrl --> View : view('admin.stores.show', compact('store'))
+deactivate Ctrl
+View --> Admin : Tampilkan rincian verifikasi toko
+
+alt Tindakan: Verifikasi Toko Baru (status pending)
+    alt Data toko layak & valid -> Setujui Toko
+        Admin -> Ctrl : POST /admin/stores/{store}/approve
+        activate Ctrl
+        Ctrl -> DB : DB::beginTransaction()
+        Ctrl -> Model : Update stores.status='approved', verified_at=NOW(), is_open=true
+        Model -> DB : UPDATE stores SET status='approved', verified_at=NOW(), is_open=1
+        Ctrl -> Model : Update users.role='seller' pada pemilik toko
+        Model -> DB : UPDATE users SET role='seller' WHERE id = ?
+        Ctrl -> DB : DB::commit()
+        Ctrl -> Notif : Kirim notifikasi & email persetujuan toko ke Seller
+        Ctrl --> View : redirect()->back()->with('success', 'Toko disetujui')
+        View --> Admin : Perbarui status toko menjadi Approved
+        deactivate Ctrl
+    else Data tidak layak -> Tolak Toko
+        Admin -> Ctrl : POST /admin/stores/{store}/reject (rejection_reason)
+        activate Ctrl
+        Ctrl -> Ctrl : validate(['rejection_reason' => 'required|string'])
+        Ctrl -> Model : Update stores.status='rejected', rejection_reason=$reason
+        Model -> DB : UPDATE stores SET status='rejected', rejection_reason=?
+        Ctrl -> Notif : Kirim notifikasi alasan penolakan ke Pemohon
+        Ctrl --> View : redirect()->back()->with('success', 'Pengajuan toko ditolak')
+        View --> Admin : Perbarui status toko menjadi Rejected
+        deactivate Ctrl
+    end
+
+else Tindakan: Tangguhkan Toko (Suspend)
+    Admin -> Ctrl : POST /admin/stores/{store}/suspend (suspension_reason)
+    activate Ctrl
+    Ctrl -> Ctrl : validate(['suspension_reason' => 'required|string'])
+    Ctrl -> DB : DB::transaction()
+    Ctrl -> Model : Update stores.status='suspended', is_open=false, suspension_reason
+    Model -> DB : UPDATE stores SET status='suspended', is_open=0, suspension_reason=?
+    Ctrl -> Notif : Kirim notifikasi penangguhan ke Seller
+    Ctrl --> View : redirect()->back()->with('warning', 'Toko ditangguhkan')
+    deactivate Ctrl
+    View --> Admin : Tampilkan status toko Suspended
+
+else Tindakan: Aktifkan Kembali Toko Suspended
+    Admin -> Ctrl : POST /admin/stores/{store}/unsuspend
+    activate Ctrl
+    Ctrl -> Model : Update stores.status='approved'
+    Model -> DB : UPDATE stores SET status='approved'
+    Ctrl -> Notif : Kirim notifikasi pemulihan toko ke Seller
+    Ctrl --> View : redirect()->back()->with('success', 'Toko diaktifkan kembali')
+    deactivate Ctrl
+    View --> Admin : Tampilkan status toko Approved
+end
+@enduml

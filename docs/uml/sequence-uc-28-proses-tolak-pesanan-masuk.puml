@@ -1,0 +1,68 @@
+@startuml
+title Sequence Diagram UC-28: Proses / Tolak Pesanan Masuk
+
+autonumber
+actor "Pemilik Toko (Seller)" as Seller
+boundary "Seller Orders\nView (Blade)" as View
+control "Seller\\Order\nController" as Ctrl
+control "OrderPolicy &\nFinanceService (UC-20)" as Svc
+entity "Order, ProductVariant,\nStockMov & History" as Model
+control "Notification Service" as Notif
+database "MySQL" as DB
+
+Seller -> Ctrl : GET /seller/orders?status=&q=
+activate Ctrl
+Ctrl -> Model : Order::where('store_id', $store->id)->filter($status, $q)->latest()->paginate(15)
+Model -> DB : SELECT * FROM orders WHERE store_id = ?
+DB --> Model : $orders
+Ctrl --> View : view('seller.orders.index', compact('orders'))
+deactivate Ctrl
+View --> Seller : Tampilkan daftar pesanan masuk (sorot status 'paid')
+
+Seller -> View : Buka detail pesanan berstatus 'paid'
+
+alt Keputusan Seller: Terima & Proses Pesanan
+    Seller -> Ctrl : POST /seller/orders/{order}/process
+    activate Ctrl
+    Ctrl -> Svc : authorize('manageBySeller', $order)
+    Ctrl -> DB : DB::beginTransaction()
+    Ctrl -> Model : Order::lockForUpdate()->findOrFail($order->id)
+    Model -> DB : SELECT * FROM orders WHERE id=? FOR UPDATE
+    Ctrl -> Model : Update order.status='processing', processed_at=NOW() & insert order_status_histories
+    Model -> DB : UPDATE orders; INSERT INTO order_status_histories
+    Ctrl -> DB : DB::commit()
+    Ctrl -> Notif : Kirim notifikasi ke Pembeli bahwa pesanan sedang dikemas
+    Ctrl --> View : redirect()->back()->with('success', 'Pesanan diproses')
+    View --> Seller : Tampilkan tombol Cetak Invoice/Label (UC-29) & Input Resi (UC-30)
+    deactivate Ctrl
+
+else Keputusan Seller: Tolak / Batalkan Pesanan
+    Seller -> Ctrl : POST /seller/orders/{order}/reject (cancellation_reason)
+    activate Ctrl
+    Ctrl -> Ctrl : validate(['cancellation_reason' => 'required|string'])
+
+    alt Alasan kosong atau status tidak dalam ('paid', 'processing')
+        Ctrl --> View : redirect()->back()->withErrors('Alasan wajib diisi atau status tidak valid')
+        View --> Seller : Tampilkan error validasi
+    else Validasi lolos
+        Ctrl -> DB : DB::beginTransaction()
+        Ctrl -> Model : Order::lockForUpdate()->with('items')->findOrFail($order->id)
+        Ctrl -> Model : Update order.status='cancelled', cancelled_by='seller', cancellation_reason & insert history
+        Model -> DB : UPDATE orders; INSERT INTO order_status_histories
+
+        loop Untuk tiap item pada order_items
+            Ctrl -> Model : ProductVariant::lockForUpdate()->increment('stock', $item->qty) & insert stock_movements ('order_cancelled')
+            Model -> DB : UPDATE product_variants; INSERT INTO stock_movements
+        end
+
+        Ctrl -> Svc : refundEscrow($lockedOrder) [UC-20: kurangi pending_balance]
+        Svc -> DB : UPDATE stores.pending_balance; INSERT INTO store_balance_ledgers ('escrow_refund')
+        Ctrl -> Model : Buat entri permintaan refund pembeli untuk Admin
+        Ctrl -> DB : DB::commit()
+        Ctrl -> Notif : Kirim notifikasi pembatalan & info proses refund ke Pembeli
+        Ctrl --> View : redirect()->back()->with('success', 'Pesanan ditolak & stok dikembalikan')
+        View --> Seller : Tampilkan notifikasi pembatalan tercatat
+    end
+    deactivate Ctrl
+end
+@enduml

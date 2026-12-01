@@ -1,0 +1,36 @@
+@startuml
+title Activity Diagram UC-08: Jelajahi Etalase, Cari & Filter Produk/Toko
+
+|Pengunjung / Pembeli (Guest/Buyer)|
+start
+:Akses halaman Etalase TokoKita;
+
+|Sistem TokoKita|
+|Database MySQL|
+:Ambil daftar kategori induk & sub-kategori aktif\n(cache query) + daftar kota toko;
+|Sistem TokoKita|
+:Tampilkan halaman etalase, kolom pencarian, & panel filter;
+
+|Pengunjung / Pembeli (Guest/Buyer)|
+if (Gunakan pencarian atau filter?) then (Ya)
+    :Masukkan kata kunci produk/toko, pilih Kategori,\nRentang Harga (Min-Maks), Lokasi Kota, Rating Minimum,\natau pilih Pengurutan (Terbaru/Terlaris/Termurah/Termahal);
+    :Terapkan filter;
+endif
+
+|Sistem TokoKita|
+:Bangun query Eloquent dengan filter dinamis;
+note right
+  Hanya tampilkan produk berstatus 'active'
+  dari toko berstatus 'approved' & is_open = true
+  (atau tampilkan label "Toko Tutup" sesuai aturan etalase)
+end note
+|Database MySQL|
+:Eksekusi query dengan eager loading (store, category, thumbnail)\n& pagination (mis. 16 produk/halaman);
+|Sistem TokoKita|
+if (Hasil ditemukan?) then (Ya)
+    :Render grid kartu produk (thumbnail, nama, harga aktif/promo,\nbadge diskon, kota toko, rating, jumlah terjual);
+else (Tidak)
+    :Tampilkan status kosong "Produk tidak ditemukan"\n& tombol "Reset Filter";
+endif
+stop
+@enduml

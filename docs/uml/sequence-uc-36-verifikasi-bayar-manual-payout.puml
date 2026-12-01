@@ -1,0 +1,93 @@
+@startuml
+title Sequence Diagram UC-36: Verifikasi Pembayaran Manual & Proses Pencairan Dana (Payout)
+
+autonumber
+actor "Administrator (Admin)" as Admin
+boundary "Admin Finance\nView (Blade)" as View
+control "Admin\\Finance\nController" as Ctrl
+control "FinanceService\n(UC-20)" as FinSvc
+entity "Payment, PaymentGroup,\nOrder, Withdrawal & Store" as Model
+control "Notification &\nMail Service" as Notif
+database "MySQL" as DB
+
+Admin -> Ctrl : Buka menu Keuangan & Verifikasi Transaksi (Middleware role:admin)
+
+alt Antrean: Verifikasi Transfer Bank Manual
+    Admin -> Ctrl : GET /admin/payments/manual
+    activate Ctrl
+    Ctrl -> Model : Payment::whereStatus('waiting_verification')->with('paymentGroup.orders')->get()
+    Model -> DB : SELECT * FROM payments WHERE status='waiting_verification'
+    Ctrl --> View : view('admin.payments.manual', compact('payments'))
+    deactivate Ctrl
+    View --> Admin : Tampilkan daftar bukti transfer pembeli
+
+    Admin -> Admin : Periksa bukti transfer vs mutasi rekening
+
+    alt Dana valid & sesuai nominal -> Verifikasi Lunas
+        Admin -> Ctrl : POST /admin/payments/{payment}/approve
+        activate Ctrl
+        Ctrl -> DB : DB::beginTransaction()
+        Ctrl -> Model : Update payments (status='paid', verified_by=admin.id, paid_at=NOW())
+        Ctrl -> Model : Update payment_groups.status='paid' & loop orders status='paid'
+        Model -> DB : UPDATE payments, payment_groups, orders
+        loop Untuk setiap order dalam payment_group
+            Ctrl -> FinSvc : recordEscrowIn($order) [UC-20]
+            FinSvc -> DB : INSERT INTO store_balance_ledgers; UPDATE stores.pending_balance
+        end
+        Ctrl -> DB : DB::commit()
+        Ctrl -> Notif : Kirim notifikasi lunas ke Buyer & pesanan baru ke Seller
+        Ctrl --> View : redirect()->back()->with('success', 'Pembayaran diverifikasi lunas')
+        View --> Admin : Perbarui daftar antrean
+        deactivate Ctrl
+    else Bukti tidak valid -> Tolak Bukti
+        Admin -> Ctrl : POST /admin/payments/{payment}/reject (reason)
+        activate Ctrl
+        Ctrl -> Model : Update payments.status='rejected', rejection_reason=$reason
+        Model -> DB : UPDATE payments SET status='rejected'
+        Ctrl -> Notif : Kirim notifikasi ke Buyer untuk unggah ulang bukti
+        Ctrl --> View : redirect()->back()->with('warning', 'Bukti pembayaran ditolak')
+        View --> Admin : Perbarui antrean
+        deactivate Ctrl
+    end
+
+else Antrean: Proses Pencairan Dana (Payout) Toko
+    Admin -> Ctrl : GET /admin/withdrawals?status=pending
+    activate Ctrl
+    Ctrl -> Model : Withdrawal::with('store')->whereStatus('pending')->paginate(15)
+    Model -> DB : SELECT withdrawals.*, stores.* WHERE withdrawals.status='pending'
+    Ctrl --> View : view('admin.withdrawals.index', compact('withdrawals'))
+    deactivate Ctrl
+    View --> Admin : Tampilkan detail pengajuan (toko, bank, rekening, nominal)
+
+    alt Keputusan: Setujui & Transfer Dana
+        Admin -> Admin : Transfer dana ke rekening UMKM
+        Admin -> Ctrl : POST /admin/withdrawals/{withdrawal}/complete (reference_number, proof_file)
+        activate Ctrl
+        Ctrl -> Ctrl : validate(['reference_number' => 'required|string'])
+        Ctrl -> DB : DB::beginTransaction()
+        Ctrl -> Model : Withdrawal::lockForUpdate()->findOrFail($withdrawal->id)
+        Ctrl -> Model : Update withdrawals (status='completed', reference_number, processed_by, processed_at)
+        Ctrl -> Model : Insert StoreBalanceLedger (type='withdrawal_completed')
+        Model -> DB : UPDATE withdrawals; INSERT INTO store_balance_ledgers
+        Ctrl -> DB : DB::commit()
+        Ctrl -> Notif : Kirim notifikasi & email payout berhasil ditransfer ke Seller
+        Ctrl --> View : redirect()->back()->with('success', 'Payout selesai diproses')
+        View --> Admin : Perbarui status payout menjadi Completed
+        deactivate Ctrl
+
+    else Keputusan: Tolak Pengajuan Payout
+        Admin -> Ctrl : POST /admin/withdrawals/{withdrawal}/reject (rejection_reason)
+        activate Ctrl
+        Ctrl -> DB : DB::beginTransaction()
+        Ctrl -> Model : Lock withdrawal & store (lockForUpdate())
+        Ctrl -> Model : Update withdrawals (status='rejected', rejection_reason, processed_by, processed_at)
+        Ctrl -> Model : Kembalikan nominal ke stores.available_balance & insert ledger ('withdrawal_refund')
+        Model -> DB : UPDATE withdrawals, stores; INSERT INTO store_balance_ledgers
+        Ctrl -> DB : DB::commit()
+        Ctrl -> Notif : Kirim notifikasi penolakan & pengembalian saldo ke Seller
+        Ctrl --> View : redirect()->back()->with('warning', 'Payout ditolak & saldo dikembalikan')
+        View --> Admin : Perbarui status payout menjadi Rejected
+        deactivate Ctrl
+    end
+end
+@enduml

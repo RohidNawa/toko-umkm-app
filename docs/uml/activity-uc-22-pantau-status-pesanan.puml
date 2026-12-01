@@ -1,0 +1,42 @@
+@startuml
+title Activity Diagram UC-22: Pantau Status & Riwayat Pesanan
+
+|Pembeli (Customer)|
+start
+:Buka menu "Pesanan Saya";
+
+|Sistem TokoKita|
+:Verifikasi autentikasi pembeli;
+|Database MySQL|
+:Ambil daftar orders milik user_id terkait (pagination)\ndengan filter status tab (Semua / Belum Bayar / Diproses / Dikirim / Selesai / Batal);
+|Sistem TokoKita|
+:Tampilkan daftar ringkas pesanan;
+
+|Pembeli (Customer)|
+:Klik "Lihat Detail" pada salah satu pesanan;
+
+|Sistem TokoKita|
+:Verifikasi OrderPolicy (orders.user_id == auth.id);
+if (Berhak mengakses?) then (Tidak)
+    :Tampilkan HTTP 403 Forbidden;
+    stop
+else (Ya)
+    |Database MySQL|
+    :Ambil detail order, order_items, payment, shipment (kurir & resi),\nserta order_status_histories;
+    |Sistem TokoKita|
+    :Render halaman Detail Pesanan beserta timeline kronologis status\ndan tombol aksi yang relevan dengan status saat ini;
+endif
+
+|Pembeli (Customer)|
+if (Pilih aksi lanjutan?) then (Batalkan Pesanan - status pending_payment)
+    :Lanjut ke UC-23;
+elseif (Unduh Faktur PDF) then
+    :Lanjut ke UC-27;
+elseif (Konfirmasi Diterima - status shipped) then
+    :Lanjut ke UC-24;
+elseif (Ajukan Komplain - status shipped) then
+    :Lanjut ke UC-25;
+else (Selesai Memantau)
+endif
+stop
+@enduml

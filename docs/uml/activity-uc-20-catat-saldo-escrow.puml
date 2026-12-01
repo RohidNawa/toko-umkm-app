@@ -1,0 +1,37 @@
+@startuml
+title Activity Diagram UC-20: Catat Saldo Escrow & Potongan Komisi Otomatis
+
+|Sistem TokoKita (FinanceService)|
+start
+:Terima pemicu transaksi order (dari UC-19 Pembayaran Lunas,\nUC-24 Konfirmasi Pembeli, atau UC-32 Auto-Complete);
+
+if (Tahap siklus order?) then (Saat Pesanan Dibayar - Masuk Escrow)
+    |Database MySQL|
+    :Mulai DB::transaction();
+    :Hitung gross_amount = order.subtotal + order.shipping_cost;
+    :Catat mutasi tipe 'escrow_in' pada store_balance_ledgers\n(status_dana = 'pending_escrow', tidak dapat ditarik);
+    :Tambah pending_balance pada tabel stores;
+    :Commit transaksi;
+elseif (Saat Pesanan Selesai - Rilis ke Available Balance) then
+    |Database MySQL|
+    :Mulai DB::transaction();
+    :Kunci baris stores terkait dengan lockForUpdate();
+    :Cek idempotensi agar komisi & rilis saldo tidak tercatat ganda untuk order_id ini;
+    if (Sudah pernah dirilis?) then (Ya)
+        :Rollback & hentikan proses;
+        stop
+    endif
+    :Ambil persentase biaya platform (commission_rate) dari platform_settings;
+    :Hitung platform_fee = ROUND(order.subtotal * commission_rate / 100);
+    :Hitung net_amount = (order.subtotal + order.shipping_cost) - platform_fee;
+    :Catat 2 entri pada store_balance_ledgers:\n1) 'order_release' (+gross_amount)\n2) 'platform_fee' (-platform_fee);
+    :Kurangi stores.pending_balance & tambah stores.available_balance sebesar net_amount;
+    :Commit transaksi;
+    |Sistem TokoKita (FinanceService)|
+    :Kirim notifikasi ke Pemilik Toko bahwa dana bersih telah masuk saldo dapat ditarik;
+else (Saat Pesanan Dibatalkan / Refund Setelah Bayar)
+    |Database MySQL|
+    :DB::transaction(): kunci baris stores, kurangi pending_balance,\n& catat entri 'escrow_refund' pada store_balance_ledgers;
+endif
+stop
+@enduml

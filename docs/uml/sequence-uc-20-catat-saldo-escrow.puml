@@ -1,0 +1,58 @@
+@startuml
+title Sequence Diagram UC-20: Catat Saldo Escrow & Potongan Komisi Otomatis
+
+autonumber
+control "Caller Controller /\nService (UC-19/24/32/37)" as Caller
+control "FinanceService" as Svc
+entity "Store, PlatformSetting &\nStoreBalanceLedger" as Model
+control "Notification Service" as Notif
+database "MySQL" as DB
+
+Caller -> Svc : Panggil metode keuangan sesuai tahap siklus order
+activate Svc
+
+alt Tahap 1: Pesanan Dibayar (Masuk Escrow)
+    Svc -> DB : DB::beginTransaction()
+    Svc -> Svc : $grossAmount = $order->subtotal + $order->shipping_cost
+    Svc -> Model : StoreBalanceLedger::create(type='escrow_in', amount=+$grossAmount, balance_type='pending')
+    Model -> DB : INSERT INTO store_balance_ledgers (...)
+    Svc -> Model : Store::whereId($order->store_id)->increment('pending_balance', $grossAmount)
+    Model -> DB : UPDATE stores SET pending_balance = pending_balance + ?
+    Svc -> DB : DB::commit()
+    Svc --> Caller : Escrow tercatat
+
+else Tahap 2: Pesanan Selesai (Rilis ke Available Balance)
+    Svc -> DB : DB::beginTransaction()
+    Svc -> Model : Store::lockForUpdate()->findOrFail($order->store_id)
+    Model -> DB : SELECT * FROM stores WHERE id = ? FOR UPDATE
+    Svc -> Model : Cek StoreBalanceLedger apakah order_id sudah pernah 'order_release' (Idempotensi)
+    Model -> DB : SELECT EXISTS(...) FROM store_balance_ledgers WHERE order_id=? AND type='order_release'
+    DB --> Model : $alreadyReleased
+
+    alt Sudah pernah dirilis sebelumnya
+        Svc -> DB : DB::rollBack()
+        Svc --> Caller : Hentikan proses (Idempoten)
+    else Belum pernah dirilis
+        Svc -> Model : Ambil commission_rate dari PlatformSetting
+        Model -> DB : SELECT value FROM platform_settings WHERE key='commission_rate'
+        DB --> Model : $commissionRate
+        Svc -> Svc : $platformFee = ROUND($order->subtotal * $commissionRate / 100)\n$netAmount = ($order->subtotal + $order->shipping_cost) - $platformFee
+        Svc -> Model : Insert 2 entri ledger: 'order_release' (+gross) & 'platform_fee' (-fee)
+        Model -> DB : INSERT INTO store_balance_ledgers (...), (...)
+        Svc -> Model : Kurangi pending_balance (-gross) & tambah available_balance (+netAmount)
+        Model -> DB : UPDATE stores SET pending_balance=?, available_balance=?
+        Svc -> DB : DB::commit()
+        Svc -> Notif : Kirim notifikasi dana bersih masuk saldo ke Seller
+        Svc --> Caller : Saldo tersedia dirilis
+    end
+
+else Tahap 3: Pesanan Dibatalkan / Refund Setelah Bayar
+    Svc -> DB : DB::beginTransaction()
+    Svc -> Model : Store::lockForUpdate()->findOrFail($order->store_id)
+    Svc -> Model : Kurangi pending_balance & insert ledger tipe 'escrow_refund'
+    Model -> DB : UPDATE stores SET pending_balance=?; INSERT INTO store_balance_ledgers
+    Svc -> DB : DB::commit()
+    Svc --> Caller : Refund escrow tercatat
+end
+deactivate Svc
+@enduml

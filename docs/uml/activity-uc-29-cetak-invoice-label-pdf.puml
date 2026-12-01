@@ -1,0 +1,30 @@
+@startuml
+title Activity Diagram UC-29: Cetak Invoice & Label Pengiriman PDF
+
+|Pemilik Toko UMKM (Seller)|
+start
+:Pada halaman Detail Pesanan berstatus 'processing' atau 'shipped',\npilih aksi cetak dokumen operasional;
+
+|Sistem TokoKita|
+:Verifikasi role:seller & OrderPolicy (orders.store_id == seller.store.id);
+if (Otorisasi valid?) then (Tidak)
+    :Tampilkan HTTP 403 Forbidden;
+    stop
+endif
+
+|Database MySQL|
+:Ambil data order, order_items, data pengirim (store),\ndata penerima (alamat pengiriman), & layanan kurir terpilih;
+
+|Sistem TokoKita|
+if (Jenis dokumen yang dipilih?) then (Faktur / Invoice PDF)
+    :Render template Blade faktur penjualan toko (rincian harga, ongkir, total);
+    :Generate PDF melalui DomPDF -> "Invoice-{order_number}.pdf";
+else (Label Pengiriman PDF)
+    :Render template Blade label paket ukuran A6/stiker pengiriman\n(kode order, logo/nama toko, kurir, nama/alamat/HP penerima, ringkasan isi paket);
+    :Generate PDF melalui DomPDF -> "Label-{order_number}.pdf";
+endif
+
+|Pemilik Toko UMKM (Seller)|
+:Buka tab preview / unduh PDF & cetak untuk ditempel pada paket;
+stop
+@enduml

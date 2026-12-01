@@ -1,0 +1,29 @@
+@startuml
+title Activity Diagram UC-27: Unduh Faktur (Invoice PDF)
+
+|Pembeli / Pemilik Toko|
+start
+:Buka halaman Detail Pesanan & klik tombol "Unduh Faktur (PDF)";
+
+|Sistem TokoKita|
+:Verifikasi autentikasi & OrderPolicy\n(pembeli pemilik pesanan, seller pemilik toko, atau admin);
+if (Berhak mengakses pesanan?) then (Tidak)
+    :Tampilkan HTTP 403 Forbidden;
+    stop
+else (Ya)
+    |Database MySQL|
+    :Ambil data order, order_items (snapshot harga & nama),\nstore (kop toko), alamat pengiriman, payment, dan shipment;
+    |Sistem TokoKita|
+    if (Status order masih 'pending_payment' atau 'cancelled'?) then (Ya)
+        :Tampilkan label status tagihan ("BELUM LUNAS" / "DIBATALKAN") pada template;
+    else (Tidak)
+        :Tampilkan label "LUNAS" pada template faktur;
+    endif
+    :Render view Blade faktur menjadi dokumen PDF via barryvdh/laravel-dompdf;
+    :Kirim HTTP response stream/download file "Invoice-{order_number}.pdf";
+endif
+
+|Pembeli / Pemilik Toko|
+:Simpan atau cetak berkas Faktur PDF;
+stop
+@enduml

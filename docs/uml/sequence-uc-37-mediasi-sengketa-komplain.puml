@@ -1,0 +1,69 @@
+@startuml
+title Sequence Diagram UC-37: Mediasi & Putuskan Sengketa Komplain/Refund
+
+autonumber
+actor "Administrator (Admin)" as Admin
+boundary "Admin Dispute\nView (Blade)" as View
+control "Admin\\Complaint\nController" as Ctrl
+control "RoleMiddleware &\nFinanceService (UC-20)" as Svc
+entity "Complaint, Order &\nOrderStatusHistory" as Model
+control "Notification Service" as Notif
+database "MySQL" as DB
+
+Admin -> Ctrl : GET /admin/complaints
+activate Ctrl
+Ctrl -> Svc : Cek role == 'admin'
+Ctrl -> Model : Complaint::whereIn('status', ['open', 'responded_by_seller'])->with(['order', 'store', 'user'])->paginate(15)
+Model -> DB : SELECT * FROM complaints WHERE status IN ('open', 'responded_by_seller')
+Ctrl --> View : view('admin.complaints.index', compact('complaints'))
+deactivate Ctrl
+View --> Admin : Tampilkan antrean sengketa komplain
+
+Admin -> Ctrl : GET /admin/complaints/{complaint}
+activate Ctrl
+Ctrl -> Model : $complaint->load(['order.items', 'messages', 'user', 'store'])
+Model -> DB : SELECT complaints.*, orders.*, complaint_messages.*
+Ctrl --> View : view('admin.complaints.show', compact('complaint'))
+deactivate Ctrl
+View --> Admin : Tampilkan bukti Pembeli & tanggapan Penjual secara berdampingan
+
+Admin -> Ctrl : POST /admin/complaints/{complaint}/resolve (decision, admin_note)
+activate Ctrl
+Ctrl -> Ctrl : validate(['decision' => 'required|in:refund,release_seller', 'admin_note' => 'required'])
+Ctrl -> DB : DB::beginTransaction()
+Ctrl -> Model : Complaint::lockForUpdate()->findOrFail($complaint->id) & Order::lockForUpdate()->findOrFail($order_id)
+Model -> DB : SELECT * FROM complaints, orders FOR UPDATE
+
+alt Keputusan Sengketa: Menangkan Pembeli (Setujui Refund)
+    Ctrl -> Model : Update complaints (status='resolved_refund', resolved_by=admin.id, resolved_at=NOW(), admin_note)
+    Ctrl -> Model : Update orders (status='refunded') & insert order_status_histories
+    Model -> DB : UPDATE complaints, orders; INSERT INTO order_status_histories
+    Ctrl -> Svc : refundEscrow($order) [UC-20: kurangi pending_balance toko & catat 'escrow_refund']
+    Svc -> DB : UPDATE stores.pending_balance; INSERT INTO store_balance_ledgers
+    Ctrl -> DB : DB::commit()
+
+    par Notifikasi hasil keputusan refund
+        Ctrl -> Notif : Kirim notifikasi persetujuan refund ke Pembeli
+    else
+        Ctrl -> Notif : Kirim notifikasi keputusan sengketa ke Pemilik Toko
+    end
+    Ctrl --> View : redirect()->back()->with('success', 'Sengketa diputuskan: Refund ke Pembeli')
+
+else Keputusan Sengketa: Menangkan Toko (Selesaikan Pesanan)
+    Ctrl -> Model : Update complaints (status='resolved_seller', resolved_by=admin.id, resolved_at=NOW(), admin_note)
+    Ctrl -> Model : Update orders (status='completed', completed_at=NOW()) & insert order_status_histories
+    Model -> DB : UPDATE complaints, orders; INSERT INTO order_status_histories
+    Ctrl -> Svc : releaseEscrowToAvailable($order) [UC-20: potong komisi & rilis saldo ke available_balance]
+    Svc -> DB : UPDATE stores; INSERT INTO store_balance_ledgers
+    Ctrl -> DB : DB::commit()
+
+    par Notifikasi hasil keputusan pelepasan dana
+        Ctrl -> Notif : Kirim notifikasi penutupan komplain ke Pembeli
+    else
+        Ctrl -> Notif : Kirim notifikasi pelepasan dana pesanan ke Pemilik Toko
+    end
+    Ctrl --> View : redirect()->back()->with('success', 'Sengketa diputuskan: Pesanan selesai untuk Toko')
+end
+deactivate Ctrl
+View --> Admin : Tampilkan status komplain selesai dimediasi
+@enduml

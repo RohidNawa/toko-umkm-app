@@ -1,0 +1,71 @@
+@startuml
+title Sequence Diagram UC-15: Checkout Transaksi (Order Splitting per Toko)
+
+autonumber
+actor "Pembeli (Customer)" as Buyer
+boundary "Checkout View\n(Blade)" as View
+control "CheckoutController" as Ctrl
+control "CheckoutRequest" as Req
+control "CheckoutService\n(UC-16)" as Svc
+entity "CartItem, PaymentGroup,\nOrder & UserAddress" as Model
+database "MySQL" as DB
+
+Buyer -> Ctrl : GET /checkout (dari tombol Checkout di Keranjang)
+activate Ctrl
+Ctrl -> Model : Ambil cart_items tercentang (groupBy store_id) & daftar user_addresses
+Model -> DB : SELECT cart_items.*, user_addresses.* WHERE user_id = ?
+DB --> Model : $selectedItems, $addresses
+
+alt Ada item tidak valid / stok habis / toko tutup
+    Ctrl --> View : redirect('/cart')->withErrors('Ada item tidak memenuhi syarat')
+    View --> Buyer : Arahkan kembali ke keranjang dengan peringatan
+else Seluruh item valid
+    Ctrl --> View : view('customer.checkout.index', compact('groupedItems', 'addresses'))
+    View --> Buyer : Tampilkan halaman Checkout (per toko, alamat, pilih kurir, catatan)
+end
+deactivate Ctrl
+
+Buyer -> Ctrl : POST /checkout (address_id, couriers[store_id], notes[store_id], payment_method)
+activate Ctrl
+Ctrl -> Req : validate(address_id milik user, setiap store_id memiliki courier_id valid)
+activate Req
+
+alt Validasi form gagal
+    Req --> Ctrl : ValidationException
+    Ctrl --> View : redirect()->back()->withErrors()
+    View --> Buyer : Tampilkan pesan error agar melengkapi alamat/kurir
+else Validasi form lolos
+    Req --> Ctrl : validated payload
+    deactivate Req
+    Ctrl -> Svc : processCheckout($user, $validated)
+    activate Svc
+    note over Svc, DB : Menjalankan proses atomik UC-16 (Hitung Ongkir & Reservasi Stok)
+
+    alt Reservasi stok atau validasi toko/kurir gagal (Exception)
+        Svc -> DB : DB::rollBack()
+        Svc --> Ctrl : CheckoutException (Stok habis / Toko tutup)
+        Ctrl --> View : redirect('/cart')->withErrors($e->getMessage())
+        View --> Buyer : Tampilkan informasi produk yang gagal diproses
+    else Reservasi stok & kalkulasi berhasil
+        Svc -> DB : INSERT INTO payment_groups (code, total_amount, expired_at = now()+24h)
+        loop Untuk setiap kelompok toko
+            Svc -> DB : INSERT INTO orders (order_number unik, store_id, status='pending_payment', ...)
+            Svc -> DB : INSERT INTO order_items (snapshot nama, harga, berat, qty)
+            Svc -> DB : INSERT INTO order_status_histories (status='pending_payment')
+        end
+        Svc -> Model : Hapus item tercentang dari cart_items
+        Model -> DB : DELETE FROM cart_items WHERE id IN (...)
+        Svc -> DB : DB::commit()
+        Svc --> Ctrl : $paymentGroup
+        deactivate Svc
+
+        alt Metode pilihan: Payment Gateway (Midtrans)
+            Ctrl --> View : redirect('/payments/' . $paymentGroup->code) [Lanjut UC-17]
+        else Metode pilihan: Transfer Bank Manual
+            Ctrl --> View : redirect('/payments/' . $paymentGroup->code . '/manual') [Lanjut UC-18]
+        end
+        View --> Buyer : Arahkan ke halaman pembayaran
+    end
+end
+deactivate Ctrl
+@enduml

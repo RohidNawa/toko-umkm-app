@@ -1,0 +1,61 @@
+@startuml
+title Sequence Diagram UC-12: Atur Diskon / Promo Berbasis Periode Tanggal
+
+autonumber
+actor "Pemilik Toko (Seller)" as Seller
+boundary "Product Promo\nView (Blade)" as View
+control "Seller\\ProductPromo\nController" as Ctrl
+control "ProductPolicy &\nPromoRequest" as Guard
+entity "Product\n(Eloquent Model)" as Product
+database "MySQL" as DB
+
+Seller -> Ctrl : GET /seller/products/{product}/promo
+activate Ctrl
+Ctrl -> Guard : authorize('update', $product)
+Product -> DB : SELECT price, promo_type, promo_value, promo_price, promo_start_at, promo_end_at FROM products WHERE id=?
+DB --> Product : data harga & promo
+Ctrl --> View : view('seller.products.promo', compact('product'))
+deactivate Ctrl
+View --> Seller : Tampilkan formulir pengaturan promo produk
+
+alt Tindakan: Aktifkan / Ubah Promo
+    Seller -> Ctrl : PUT /seller/products/{product}/promo (promo_type, promo_value, start_at, end_at)
+    activate Ctrl
+    Ctrl -> Guard : authorize('update', $product) & PromoRequest::validate()
+    activate Guard
+    Guard -> Guard : Cek 0 < promo_price < price AND promo_end_at > promo_start_at
+
+    alt Validasi harga promo atau rentang tanggal gagal
+        Guard --> Ctrl : ValidationException
+        Ctrl --> View : redirect()->back()->withErrors()
+        View --> Seller : Tampilkan error ("Harga promo harus < harga normal & tanggal akhir > mulai")
+    else Validasi lolos
+        Guard --> Ctrl : validated promo data
+        deactivate Guard
+        Ctrl -> Product : $product->update($promoData)
+        activate Product
+        Product -> DB : UPDATE products SET promo_type=?, promo_value=?, promo_price=?, promo_start_at=?, promo_end_at=?
+        DB --> Product : updated
+        Product --> Ctrl : $product
+        deactivate Product
+        Ctrl -> Ctrl : Evaluasi status aktif promo berdasarkan now()
+        Ctrl --> View : redirect()->back()->with('success', 'Promo produk disimpan')
+        View --> Seller : Tampilkan notifikasi & status promo aktif/terjadwal
+    end
+    deactivate Ctrl
+
+else Tindakan: Nonaktifkan / Hapus Promo
+    Seller -> Ctrl : DELETE /seller/products/{product}/promo
+    activate Ctrl
+    Ctrl -> Guard : authorize('update', $product)
+    Ctrl -> Product : $product->update(['promo_price' => null, 'promo_start_at' => null, 'promo_end_at' => null])
+    activate Product
+    Product -> DB : UPDATE products SET promo_type=NULL, promo_value=NULL, promo_price=NULL, promo_start_at=NULL, promo_end_at=NULL
+    DB --> Product : updated
+    Product --> Ctrl : true
+    deactivate Product
+    Ctrl --> View : redirect()->back()->with('success', 'Promo dinonaktifkan')
+    deactivate Ctrl
+    View --> Seller : Kembalikan tampilan ke harga normal
+end
+@enduml

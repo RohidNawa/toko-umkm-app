@@ -1,0 +1,50 @@
+@startuml
+title Activity Diagram UC-33: Verifikasi Pengajuan & Suspend Toko UMKM
+
+|Administrator Platform (Admin)|
+start
+:Buka menu "Manajemen Toko UMKM";
+
+|Sistem TokoKita|
+:Verifikasi Middleware role:admin;
+|Database MySQL|
+:Ambil daftar toko dari tabel stores (filter status: pending / approved / rejected / suspended);
+|Sistem TokoKita|
+:Tampilkan daftar toko beserta jumlah pengajuan baru;
+
+|Administrator Platform (Admin)|
+:Pilih salah satu toko untuk ditinjau detailnya\n(profil, kategori usaha, alamat pengiriman, data rekening bank);
+
+if (Jenis tindakan Admin?) then (Verifikasi Toko Baru - status pending)
+    if (Data toko layak & valid?) then (Setujui)
+        :Klik "Setujui Toko";
+        |Sistem TokoKita|
+        |Database MySQL|
+        :Mulai DB::transaction();
+        :Update stores.status = 'approved', verified_at = NOW(), is_open = true;
+        :Update users.role = 'seller' pada pemilik toko terkait;
+        :Commit transaksi;
+        :Kirim notifikasi & email ucapan selamat ke Pemilik Toko;
+    else (Tolak)
+        :Klik "Tolak Toko" & wajib isi alasan penolakan;
+        |Sistem TokoKita|
+        :Validasi alasan penolakan wajib diisi;
+        |Database MySQL|
+        :Update stores.status = 'rejected', rejection_reason;
+        :Kirim notifikasi alasan penolakan ke Pemohon;
+    endif
+elseif (Tangguhkan Toko - Suspend) then
+    :Klik "Tangguhkan (Suspend)" & isi alasan pelanggaran;
+    |Sistem TokoKita|
+    :Validasi alasan wajib diisi;
+    |Database MySQL|
+    :DB::transaction(): update stores.status = 'suspended', is_open = false,\nsuspension_reason;
+    :Kirim notifikasi penangguhan ke Pemilik Toko\n(Checkout baru diblokir, pesanan berjalan tetap diselesaikan);
+else (Aktifkan Kembali Toko Suspended)
+    :Klik "Aktifkan Kembali";
+    |Database MySQL|
+    :Update stores.status = 'approved';
+    :Kirim notifikasi pemulihan status ke Pemilik Toko;
+endif
+stop
+@enduml

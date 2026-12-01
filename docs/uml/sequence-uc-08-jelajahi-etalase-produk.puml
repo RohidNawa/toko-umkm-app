@@ -1,0 +1,44 @@
+@startuml
+title Sequence Diagram UC-08: Jelajahi Etalase, Cari & Filter Produk/Toko
+
+autonumber
+actor "Pengunjung / Pembeli" as Visitor
+boundary "Catalog View\n(Blade)" as View
+control "CatalogController" as Ctrl
+control "Cache" as Cache
+entity "Category &\nProduct (Eloquent)" as Model
+database "MySQL" as DB
+
+Visitor -> Ctrl : GET /etalase (atau dengan query ?q=&category=&min=&max=&city=&rating=&sort=)
+activate Ctrl
+Ctrl -> Cache : remember('active_categories_tree', ttl)
+activate Cache
+alt Cache belum tersedia
+    Cache -> DB : SELECT * FROM categories WHERE is_active=1 ORDER BY parent_id, name
+    DB --> Cache : $categories
+end
+Cache --> Ctrl : $categories
+deactivate Cache
+
+Ctrl -> Model : Product::query()->active()->whereHas('store', approved & open)
+activate Model
+
+opt Pengguna menerapkan kata kunci pencarian atau filter
+    Ctrl -> Model : ->when($q, search)->when($category)->when($priceRange)->when($city)->when($rating)->sortBy($sort)
+end
+
+Ctrl -> Model : ->with(['store:id,name,city,avg_rating', 'category', 'thumbnail'])->paginate(16)
+Model -> DB : SELECT products.*, stores.*, product_images.* LIMIT 16 OFFSET ?
+DB --> Model : LengthAwarePaginator $products
+Model --> Ctrl : $products
+deactivate Model
+
+alt Hasil produk ditemukan ($products->total() > 0)
+    Ctrl --> View : view('catalog.index', compact('products', 'categories'))
+    View --> Visitor : Render grid kartu produk (thumbnail, harga/promo, kota, rating, terjual)
+else Hasil kosong
+    Ctrl --> View : view('catalog.index', products=empty)
+    View --> Visitor : Tampilkan status kosong "Produk tidak ditemukan" & tombol Reset Filter
+end
+deactivate Ctrl
+@enduml

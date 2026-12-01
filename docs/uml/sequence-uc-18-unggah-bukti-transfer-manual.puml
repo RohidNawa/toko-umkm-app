@@ -1,0 +1,51 @@
+@startuml
+title Sequence Diagram UC-18: Unggah Bukti Transfer Manual
+
+autonumber
+actor "Pembeli (Customer)" as Buyer
+boundary "Manual Payment\nView (Blade)" as View
+control "ManualPayment\nController" as Ctrl
+control "ManualPaymentRequest" as Req
+control "Laravel Storage" as Storage
+entity "PlatformSetting,\nPayment & User (Admin)" as Model
+database "MySQL" as DB
+
+Buyer -> Ctrl : GET /payments/{paymentGroupCode}/manual
+activate Ctrl
+Ctrl -> Model : PlatformSetting::getBankAccounts() & ambil PaymentGroup terkait
+Model -> DB : SELECT * FROM platform_settings, payment_groups
+DB --> Model : rekening resmi platform & nominal tagihan
+Ctrl --> View : view('customer.payments.manual', compact('paymentGroup', 'banks'))
+deactivate Ctrl
+View --> Buyer : Tampilkan rekening tujuan, nominal tepat, & form unggah bukti
+
+Buyer -> Buyer : Lakukan transfer bank sesuai nominal tagihan
+Buyer -> Ctrl : POST /payments/{code}/manual (sender_name, bank_name, transfer_date, proof_file)
+activate Ctrl
+Ctrl -> Req : validate(sender_name, bank_name, transfer_date, proof_file mimes:jpg,png,pdf max:2048)
+activate Req
+
+alt Validasi form atau file gagal
+    Req --> Ctrl : ValidationException
+    Ctrl --> View : redirect()->back()->withErrors()
+    View --> Buyer : Tampilkan pesan error validasi berkas/form
+else Validasi lolos
+    Req --> Ctrl : validated data
+    deactivate Req
+    Ctrl -> Storage : store('public/payment_proofs')
+    activate Storage
+    Storage --> Ctrl : $proofPath
+    deactivate Storage
+
+    Ctrl -> DB : DB::beginTransaction()
+    Ctrl -> Model : Payment::update(['method' => 'manual_transfer', 'proof_path' => $proofPath, 'status' => 'waiting_verification'])
+    Model -> DB : UPDATE payments SET method='manual_transfer', proof_path=?, status='waiting_verification'
+    Ctrl -> Model : Notification::send($admins, new ManualPaymentUploaded($payment))
+    Model -> DB : INSERT INTO notifications (...)
+    Ctrl -> DB : DB::commit()
+
+    Ctrl --> View : redirect('/orders')->with('info', 'Bukti terkirim, menunggu verifikasi Admin')
+    View --> Buyer : Tampilkan status "Menunggu Verifikasi Admin" (Lanjut UC-36)
+end
+deactivate Ctrl
+@enduml

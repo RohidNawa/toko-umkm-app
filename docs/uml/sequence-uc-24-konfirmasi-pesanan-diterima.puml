@@ -1,0 +1,49 @@
+@startuml
+title Sequence Diagram UC-24: Konfirmasi Pesanan Diterima (Selesai)
+
+autonumber
+actor "Pembeli (Customer)" as Buyer
+boundary "Order Detail\nView (Blade)" as View
+control "Customer\\Order\nController" as Ctrl
+control "OrderPolicy &\nFinanceService (UC-20)" as Svc
+entity "Order, Product &\nOrderStatusHistory" as Model
+control "Notification Service" as Notif
+database "MySQL" as DB
+
+Buyer -> Ctrl : POST /orders/{order}/complete
+activate Ctrl
+Ctrl -> Svc : authorize('complete', $order)
+Ctrl -> DB : DB::beginTransaction()
+Ctrl -> Model : Order::lockForUpdate()->with(['items', 'activeComplaint'])->findOrFail($order->id)
+Model -> DB : SELECT * FROM orders WHERE id = ? FOR UPDATE
+DB --> Model : $lockedOrder
+
+alt Status bukan 'shipped' atau masih ada komplain aktif
+    Ctrl -> DB : DB::rollBack()
+    Ctrl --> View : redirect()->back()->withErrors('Status pesanan tidak valid untuk diselesaikan')
+    View --> Buyer : Tampilkan peringatan status tidak valid
+else Status == 'shipped' & tidak ada komplain aktif
+    Ctrl -> Model : $lockedOrder->update(['status' => 'completed', 'completed_at' => now()])
+    Model -> DB : UPDATE orders SET status='completed', completed_at=NOW()
+    Ctrl -> Model : OrderStatusHistory::create(status='completed', actor='buyer')
+    Model -> DB : INSERT INTO order_status_histories (...)
+
+    loop Untuk tiap item pada order_items
+        Ctrl -> Model : Product::whereId($item->product_id)->increment('total_sold', $item->qty)
+        Model -> DB : UPDATE products SET total_sold = total_sold + ?
+    end
+
+    Ctrl -> Svc : releaseEscrowToAvailable($lockedOrder) [UC-20]
+    activate Svc
+    Svc -> DB : Potong komisi platform & pindahkan dana bersih ke stores.available_balance
+    Svc --> Ctrl : released
+    deactivate Svc
+
+    Ctrl -> DB : DB::commit()
+    Ctrl -> Notif : Kirim notifikasi pesanan selesai & saldo masuk ke Pemilik Toko
+    Notif -> DB : INSERT INTO notifications (...)
+    Ctrl --> View : redirect()->back()->with('success', 'Pesanan selesai! Silakan beri ulasan')
+    View --> Buyer : Tampilkan tombol ajakan "Beri Ulasan Produk" (UC-26)
+end
+deactivate Ctrl
+@enduml

@@ -1,0 +1,57 @@
+@startuml
+title Sequence Diagram UC-16: Hitung Ongkos Kirim & Reservasi Stok Atomik
+
+autonumber
+control "CheckoutController" as Caller
+control "CheckoutService" as Svc
+entity "Store, ShippingRate,\nProductVariant & StockMov" as Model
+database "MySQL" as DB
+
+Caller -> Svc : processCheckout($user, $groupedItems, $address, $couriers)
+activate Svc
+Svc -> DB : DB::beginTransaction()
+
+loop Untuk setiap kelompok toko ($storeId => $items)
+    Svc -> Model : Store::findOrFail($storeId)
+    Model -> DB : SELECT * FROM stores WHERE id = ?
+    DB --> Model : $store
+
+    alt Toko tidak berstatus 'approved' atau is_open == false
+        Svc -> DB : DB::rollBack()
+        Svc --> Caller : throw StoreClosedException
+    else Toko aktif & buka
+        Svc -> Svc : Hitung total berat = SUM(berat_gram * qty); bulatkan ke kg (min. 1 kg)
+        Svc -> Model : ShippingRate::whereOriginAndDest($store->city_id, $address->city_id, $courierId)->first()
+        Model -> DB : SELECT * FROM shipping_rates WHERE origin=? AND dest=? AND courier_id=?
+        DB --> Model : $rate / null
+
+        alt Tarif kurir tidak ditemukan
+            Svc -> DB : DB::rollBack()
+            Svc --> Caller : throw ShippingUnavailableException
+        else Tarif kurir tersedia
+            Svc -> Svc : $shippingCost = $rate->cost_per_kg * $weightKg
+
+            loop Untuk setiap item produk/varian dalam toko
+                Svc -> Model : ProductVariant::lockForUpdate()->with('product')->findOrFail($item->variant_id)
+                Model -> DB : SELECT * FROM product_variants WHERE id = ? FOR UPDATE
+                DB --> Model : $variant
+
+                alt Produk tidak aktif atau $variant->stock < $item->qty
+                    Svc -> DB : DB::rollBack()
+                    Svc --> Caller : throw InsufficientStockException
+                else Produk aktif & stok mencukupi
+                    Svc -> Svc : Evaluasi harga aktif (promo jika now() dalam rentang promo, else normal)
+                    Svc -> Model : $variant->update(['stock' => $variant->stock - $item->qty])
+                    Model -> DB : UPDATE product_variants SET stock = ? WHERE id = ?
+                    Svc -> Model : StockMovement::create(type='order_reserved', qty=-$item->qty, stock_before, stock_after)
+                    Model -> DB : INSERT INTO stock_movements (...)
+                end
+            end
+        end
+    end
+end
+
+Svc -> Svc : Hitung total_tagihan = SUM(subtotal_toko + shipping_cost_toko) + service_fee
+Svc --> Caller : Kembalikan hasil kalkulasi & daftar siap simpan (sebelum commit akhir di UC-15)
+deactivate Svc
+@enduml

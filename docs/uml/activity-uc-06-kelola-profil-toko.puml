@@ -1,0 +1,60 @@
+@startuml
+title Activity Diagram UC-06: Kelola Profil, Status Buka/Tutup & Rekening Toko
+
+|Pemilik Toko UMKM (Seller)|
+start
+:Buka menu "Pengaturan Toko";
+
+|Sistem TokoKita|
+:Cek Middleware role:seller & StorePolicy (kepemilikan toko);
+if (Toko berstatus suspended?) then (Ya)
+    :Tampilkan peringatan "Toko sedang ditangguhkan oleh Admin"\n(mode baca saja);
+    stop
+else (Tidak)
+    |Database MySQL|
+    :Ambil data toko dari tabel stores;
+    |Sistem TokoKita|
+    :Tampilkan formulir pengaturan toko;
+endif
+
+|Pemilik Toko UMKM (Seller)|
+if (Pilih jenis pembaruan?) then (Profil & Jam Operasional)
+    :Ubah Nama Toko, Deskripsi, Alamat Pengiriman,\nJam Operasional, Logo, atau Banner Toko;
+    :Klik "Simpan Perubahan Profil";
+    |Sistem TokoKita|
+    :Validasi input teks & file gambar (MIME & ukuran);
+    if (Valid?) then (Ya)
+        :Simpan gambar baru & hapus gambar lama jika diganti;
+        |Database MySQL|
+        :Update tabel stores;
+        |Sistem TokoKita|
+        :Tampilkan notifikasi "Profil toko diperbarui";
+    else (Tidak)
+        :Tampilkan error validasi;
+    endif
+elseif (Ubah Status Buka/Tutup Sementara) then
+    :Toggle sakelar "Buka Toko" / "Tutup Sementara";
+    |Sistem TokoKita|
+    |Database MySQL|
+    :Update kolom is_open pada tabel stores;
+    |Sistem TokoKita|
+    if (is_open == false?) then (Ya)
+        :Blokir checkout baru ke toko ini\n(pesanan berjalan tetap harus diselesaikan);
+    endif
+    :Tampilkan status toko terbaru;
+else (Perbarui Rekening Bank Payout)
+    :Ubah Nama Bank, Nomor Rekening,\ndan Nama Pemilik Rekening;
+    :Masukkan kata sandi akun untuk konfirmasi keamanan;
+    |Sistem TokoKita|
+    :Validasi kata sandi & format nomor rekening;
+    if (Sandi cocok & valid?) then (Ya)
+        |Database MySQL|
+        :Update data rekening pada tabel stores;
+        |Sistem TokoKita|
+        :Tampilkan notifikasi "Rekening pencairan berhasil diperbarui";
+    else (Tidak)
+        :Tampilkan pesan error verifikasi keamanan;
+    endif
+endif
+stop
+@enduml

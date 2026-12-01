@@ -1,0 +1,68 @@
+@startuml
+title Sequence Diagram UC-32: Auto-Cancel Kedaluwarsa & Auto-Complete Pesanan
+
+autonumber
+participant "Laravel Scheduler\n(Cron Job 15 Menit)" as Cron
+control "ProcessOrderAutomation\n(Artisan Command)" as Cmd
+control "FinanceService\n(UC-20)" as FinSvc
+entity "PaymentGroup, Order,\nProductVariant & StockMov" as Model
+control "Notification & Log" as Notif
+database "MySQL" as DB
+
+Cron -> Cmd : php artisan orders:process-automation
+activate Cmd
+
+par Tugas 1: Auto-Cancel Pembayaran Kedaluwarsa
+    Cmd -> Model : PaymentGroup::whereStatus('unpaid')->where('expired_at', '<', now())->get()
+    Model -> DB : SELECT * FROM payment_groups WHERE status='unpaid' AND expired_at < NOW()
+    DB --> Model : $expiredGroups
+
+    loop Untuk setiap $group pada $expiredGroups
+        Cmd -> DB : DB::beginTransaction()
+        Cmd -> Model : PaymentGroup::lockForUpdate()->with('orders.items')->find($group->id)
+
+        alt Masih berstatus 'unpaid' / order 'pending_payment'
+            Cmd -> Model : Update payment_groups.status='expired' & payments.status='expired'
+            Model -> DB : UPDATE payment_groups, payments SET status='expired'
+
+            loop Untuk setiap $order dalam $group
+                Cmd -> Model : Update order.status='cancelled', cancelled_by='system', reason='Melewati batas waktu bayar'
+                Model -> DB : UPDATE orders; INSERT INTO order_status_histories
+                Cmd -> Model : Kembalikan stok tiap item ke product_variants & insert stock_movements ('order_expired')
+                Model -> DB : UPDATE product_variants; INSERT INTO stock_movements
+            end
+
+            Cmd -> DB : DB::commit()
+            Cmd -> Notif : Kirim notifikasi pembayaran kedaluwarsa ke Pembeli
+        else Sudah dibayar/dibatalkan sebelumnya
+            Cmd -> DB : DB::rollBack()
+        end
+    end
+
+else Tugas 2: Auto-Complete Pesanan Terkirim
+    Cmd -> Model : Order::whereStatus('shipped')->where('auto_complete_at', '<=', now())->whereDoesntHave('activeComplaint')->get()
+    Model -> DB : SELECT * FROM orders WHERE status='shipped' AND auto_complete_at <= NOW()
+    DB --> Model : $dueOrders
+
+    loop Untuk setiap $order pada $dueOrders
+        Cmd -> DB : DB::beginTransaction()
+        Cmd -> Model : Order::lockForUpdate()->with('items')->find($order->id)
+
+        alt Masih berstatus 'shipped' & tidak ada komplain aktif
+            Cmd -> Model : Update order.status='completed', completed_at=NOW(), completed_by='system'
+            Model -> DB : UPDATE orders; INSERT INTO order_status_histories
+            Cmd -> Model : Increment total_sold pada products terkait
+            Model -> DB : UPDATE products SET total_sold = total_sold + qty
+            Cmd -> FinSvc : releaseEscrowToAvailable($order) [UC-20]
+            FinSvc -> DB : Potong komisi & tambah stores.available_balance
+            Cmd -> DB : DB::commit()
+            Cmd -> Notif : Kirim notifikasi pesanan selesai otomatis ke Buyer & Seller
+        else Status sudah berubah
+            Cmd -> DB : DB::rollBack()
+        end
+    end
+end
+
+Cmd -> Notif : Log::info('Order automation completed', summary)
+deactivate Cmd
+@enduml

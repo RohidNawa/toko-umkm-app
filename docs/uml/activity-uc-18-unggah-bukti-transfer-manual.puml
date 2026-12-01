@@ -1,0 +1,31 @@
+@startuml
+title Activity Diagram UC-18: Unggah Bukti Transfer Manual
+
+|Pembeli (Customer)|
+start
+:Pada halaman pembayaran, pilih metode alternatif "Transfer Bank Manual";
+
+|Sistem TokoKita|
+:Ambil daftar rekening bank resmi platform dari platform_settings;
+:Tampilkan nomor rekening tujuan, nominal tepat tagihan,\ndan formulir unggah bukti transfer;
+
+|Pembeli (Customer)|
+:Lakukan transfer bank sesuai total tagihan;
+:Isi nama pengirim, bank asal, tanggal transfer,\ndan unggah foto/PDF bukti transfer;
+:Klik "Kirim Bukti Pembayaran";
+
+|Sistem TokoKita|
+:Validasi input form, tipe file (JPG/PNG/PDF), dan ukuran maks. 2 MB;
+if (Validasi lolos?) then (Tidak)
+    :Tampilkan pesan error validasi berkas/form;
+    stop
+else (Ya)
+    :Simpan berkas bukti ke storage/app/public/payment_proofs;
+    |Database MySQL|
+    :DB::transaction(): update record payments\n(method = 'manual_transfer', proof_path, status = 'waiting_verification');
+    :Kirim notifikasi database ke Admin untuk verifikasi pembayaran manual;
+    |Sistem TokoKita|
+    :Tampilkan status "Bukti Terkirim - Menunggu Verifikasi Admin"\n(Dilanjutkan oleh Admin pada UC-36);
+endif
+stop
+@enduml

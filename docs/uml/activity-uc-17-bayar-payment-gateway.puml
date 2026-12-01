@@ -1,0 +1,42 @@
+@startuml
+title Activity Diagram UC-17: Bayar Pesanan via Payment Gateway
+
+|Pembeli (Customer)|
+start
+:Masuk ke halaman Pembayaran untuk Payment Group hasil checkout;
+
+|Sistem TokoKita|
+:Periksa status payment_group (masih 'unpaid' & belum melewati expired_at);
+if (Sudah kedaluwarsa atau lunas?) then (Ya)
+    :Tampilkan status pembayaran saat ini & hentikan pembuatan token baru;
+    stop
+endif
+
+if (Snap token sudah pernah dibuat & masih aktif?) then (Tidak)
+    :Susun payload transaksi Midtrans\n(order_id = payment_group.code, gross_amount, detail pelanggan);
+    |Payment Gateway (Midtrans Sandbox)|
+    :Terima request Snap API & buat Snap Token + Redirect URL;
+    |Sistem TokoKita|
+    if (Respons API berhasil?) then (Tidak)
+        :Catat log error & tampilkan opsi coba lagi / transfer manual;
+        stop
+    else (Ya)
+        |Database MySQL|
+        :Simpan snap_token & payment_url ke tabel payments (status = 'pending');
+    endif
+endif
+
+|Sistem TokoKita|
+:Tampilkan halaman pembayaran dengan widget Midtrans Snap\n(Virtual Account, QRIS, e-Wallet) & hitung mundur batas waktu;
+
+|Pembeli (Customer)|
+:Pilih metode pembayaran (mis. QRIS / VA Bank);
+:Selesaikan pembayaran melalui kanal yang dipilih;
+
+|Payment Gateway (Midtrans Sandbox)|
+:Proses transaksi & kirim notifikasi Webhook asinkron ke Sistem TokoKita\n(Lanjut ke UC-19);
+
+|Pembeli (Customer)|
+:Lihat halaman status "Menunggu Verifikasi / Pembayaran Berhasil";
+stop
+@enduml

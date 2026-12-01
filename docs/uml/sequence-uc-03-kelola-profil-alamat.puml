@@ -1,0 +1,106 @@
+@startuml
+title Sequence Diagram UC-03: Kelola Profil & Multi-Alamat Pengiriman
+
+autonumber
+actor "Pembeli (Customer)" as Buyer
+boundary "Profile & Address\nView (Blade)" as View
+control "ProfileAddress\nController" as Ctrl
+control "FormRequest\nValidation" as Req
+control "Laravel Storage" as Storage
+entity "User &\nUserAddress" as Model
+database "MySQL" as DB
+
+Buyer -> Ctrl : GET /profile (Middleware auth)
+activate Ctrl
+Ctrl -> Model : User::with('addresses')->find(auth()->id())
+activate Model
+Model -> DB : SELECT * FROM users & user_addresses WHERE user_id = ?
+DB --> Model : data profil & daftar alamat
+Model --> Ctrl : $user, $addresses
+deactivate Model
+Ctrl --> View : view('customer.profile.index', compact('user', 'addresses'))
+deactivate Ctrl
+View --> Buyer : Tampilkan tab Profil Pribadi & Daftar Alamat
+
+alt Tindakan: Perbarui Profil
+    Buyer -> Ctrl : PUT /profile (nama, no_hp, avatar)
+    activate Ctrl
+    Ctrl -> Req : validate(nama, no_hp, avatar image max:2048)
+    activate Req
+
+    alt Input tidak valid
+        Req --> Ctrl : ValidationException
+        Ctrl --> View : redirect()->back()->withErrors()
+        View --> Buyer : Tampilkan pesan error validasi
+    else Input valid
+        Req --> Ctrl : validated data
+        deactivate Req
+        alt Ada unggahan foto baru
+            Ctrl -> Storage : store('public/avatars') & delete($oldAvatar)
+            activate Storage
+            Storage --> Ctrl : $avatarPath
+            deactivate Storage
+        end
+        Ctrl -> Model : $user->update($data)
+        activate Model
+        Model -> DB : UPDATE users SET name=?, phone=?, avatar=? WHERE id=?
+        DB --> Model : updated
+        Model --> Ctrl : true
+        deactivate Model
+        Ctrl --> View : redirect()->back()->with('success', 'Profil diperbarui')
+        View --> Buyer : Tampilkan notifikasi sukses
+    end
+    deactivate Ctrl
+
+else Tindakan: Kelola Multi-Alamat
+    alt Aksi: Tambah / Edit Alamat
+        Buyer -> Ctrl : POST /addresses atau PUT /addresses/{id}
+        activate Ctrl
+        Ctrl -> Req : validate(label, recipient, phone, province, city, district, detail, is_default)
+        activate Req
+
+        alt Input tidak valid
+            Req --> Ctrl : ValidationException
+            Ctrl --> View : redirect()->back()->withErrors()
+            View --> Buyer : Tampilkan error validasi form alamat
+        else Input valid
+            Req --> Ctrl : validated address
+            deactivate Req
+            Ctrl -> DB : DB::beginTransaction()
+            alt Ditandai Alamat Utama (is_default == true)
+                Ctrl -> Model : UserAddress::where('user_id', id)->update(['is_default' => false])
+                Model -> DB : UPDATE user_addresses SET is_default = 0
+            end
+            Ctrl -> Model : UserAddress::updateOrCreate(...)
+            Model -> DB : INSERT/UPDATE user_addresses
+            Ctrl -> DB : DB::commit()
+            Ctrl --> View : redirect()->back()->with('success', 'Alamat tersimpan')
+            View --> Buyer : Tampilkan notifikasi alamat tersimpan
+        end
+        deactivate Ctrl
+
+    else Aksi: Set Alamat Utama
+        Buyer -> Ctrl : PATCH /addresses/{id}/default
+        activate Ctrl
+        Ctrl -> DB : DB::transaction()
+        Ctrl -> Model : reset is_default=false, lalu set is_default=true pada id terpilih
+        Model -> DB : UPDATE user_addresses
+        Ctrl --> View : redirect()->back()->with('success', 'Alamat utama diubah')
+        deactivate Ctrl
+        View --> Buyer : Perbarui penanda alamat utama
+
+    else Aksi: Hapus Alamat
+        Buyer -> Ctrl : DELETE /addresses/{id}
+        activate Ctrl
+        Ctrl -> Model : $address->delete()
+        Model -> DB : DELETE FROM user_addresses WHERE id = ?
+        alt Alamat yang dihapus adalah alamat utama
+            Ctrl -> Model : Promosikan alamat terbaru menjadi is_default = true
+            Model -> DB : UPDATE user_addresses SET is_default = 1 LIMIT 1
+        end
+        Ctrl --> View : redirect()->back()->with('success', 'Alamat dihapus')
+        deactivate Ctrl
+        View --> Buyer : Tampilkan notifikasi alamat dihapus
+    end
+end
+@enduml

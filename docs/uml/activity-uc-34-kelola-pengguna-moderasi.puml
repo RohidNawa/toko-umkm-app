@@ -1,0 +1,53 @@
+@startuml
+title Activity Diagram UC-34: Kelola Pengguna & Moderasi Produk/Ulasan
+
+|Administrator Platform (Admin)|
+start
+:Buka menu "Pengawasan Pengguna & Konten";
+
+|Sistem TokoKita|
+:Verifikasi Middleware role:admin;
+
+|Administrator Platform (Admin)|
+if (Pilih area pengelolaan?) then (Kelola Pengguna)
+    :Cari pengguna berdasarkan nama, email, atau role;
+    |Database MySQL|
+    :Ambil daftar users (pagination) beserta ringkasan aktivitasnya;
+    |Sistem TokoKita|
+    :Tampilkan tabel daftar pengguna;
+    |Administrator Platform (Admin)|
+    :Pilih pengguna & ubah status (Blokir/Nonaktifkan atau Aktifkan Kembali);
+    |Sistem TokoKita|
+    :Pastikan Admin tidak memblokir akun dirinya sendiri;
+    if (Bukan akun sendiri?) then (Ya)
+        |Database MySQL|
+        :Update users.is_active & invalidasi sesi aktif pengguna jika diblokir;
+        |Sistem TokoKita|
+        :Tampilkan notifikasi status pengguna diperbarui;
+    else (Tidak)
+        :Tolak aksi ("Tidak dapat menonaktifkan akun sendiri");
+    endif
+elseif (Moderasi Produk) then
+    :Buka daftar seluruh produk atau produk yang dilaporkan;
+    |Database MySQL|
+    :Ambil daftar products lintas toko;
+    |Sistem TokoKita|
+    :Tampilkan daftar produk;
+    |Administrator Platform (Admin)|
+    :Pilih produk melanggar & klik "Nonaktifkan / Takedown Produk" + isi alasan;
+    |Database MySQL|
+    :Update products.status = 'archived_by_admin', moderation_note;
+    :Kirim notifikasi peringatan ke Pemilik Toko;
+else (Moderasi Ulasan)
+    :Buka daftar ulasan produk yang dilaporkan;
+    |Database MySQL|
+    :Ambil daftar reviews;
+    |Administrator Platform (Admin)|
+    :Pilih ulasan yang mengandung kata kasar/spam & klik "Sembunyikan Ulasan";
+    |Database MySQL|
+    :Update reviews.is_visible = false & hitung ulang rating rata-rata produk/toko;
+    |Sistem TokoKita|
+    :Tampilkan notifikasi ulasan berhasil dimoderasi;
+endif
+stop
+@enduml

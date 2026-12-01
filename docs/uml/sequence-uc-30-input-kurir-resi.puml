@@ -1,0 +1,56 @@
+@startuml
+title Sequence Diagram UC-30: Input Kurir & Nomor Resi Pengiriman
+
+autonumber
+actor "Pemilik Toko (Seller)" as Seller
+boundary "Seller Order Detail\nView (Blade)" as View
+control "Seller\\Shipment\nController" as Ctrl
+control "OrderPolicy &\nShipmentRequest" as Guard
+entity "Order, Shipment &\nPlatformSetting" as Model
+control "Notification &\nMail Service" as Notif
+database "MySQL" as DB
+
+Seller -> Ctrl : POST /seller/orders/{order}/ship (courier_name, tracking_number, shipped_at, notes)
+activate Ctrl
+Ctrl -> Guard : authorize('manageBySeller', $order) & validate(tracking_number min:5)
+activate Guard
+
+alt Validasi format nomor resi gagal
+    Guard --> Ctrl : ValidationException
+    Ctrl --> View : redirect()->back()->withErrors()
+    View --> Seller : Tampilkan pesan error validasi nomor resi
+else Validasi lolos
+    Guard --> Ctrl : validated data
+    deactivate Guard
+    Ctrl -> DB : DB::beginTransaction()
+    Ctrl -> Model : Order::lockForUpdate()->findOrFail($order->id)
+    Model -> DB : SELECT * FROM orders WHERE id=? FOR UPDATE
+    DB --> Model : $lockedOrder
+
+    alt Status order bukan 'processing'
+        Ctrl -> DB : DB::rollBack()
+        Ctrl --> View : redirect()->back()->withErrors('Status pesanan tidak valid untuk dikirim')
+        View --> Seller : Tampilkan error status tidak valid
+    else Status order == 'processing'
+        Ctrl -> Model : Shipment::updateOrCreate(['order_id' => id], ['courier_name', 'tracking_number', 'shipped_at'])
+        Model -> DB : INSERT / UPDATE shipments
+        Ctrl -> Model : Ambil auto_complete_days dari PlatformSetting (default 7)
+        Ctrl -> Model : $lockedOrder->update(['status' => 'shipped', 'shipped_at' => now(), 'auto_complete_at' => now()->addDays($days)])
+        Model -> DB : UPDATE orders SET status='shipped', shipped_at=NOW(), auto_complete_at=?
+        Ctrl -> Model : OrderStatusHistory::create(status='shipped', note='Resi: ' . $tracking)
+        Model -> DB : INSERT INTO order_status_histories (...)
+        Ctrl -> DB : DB::commit()
+
+        par Kirim notifikasi in-app dan email secara paralel
+            Ctrl -> Notif : Kirim notifikasi in-app ke Pembeli beserta nomor resi
+            Notif -> DB : INSERT INTO notifications (...)
+        else
+            Ctrl -> Notif : Queue email pemberitahuan resi pengiriman ke Pembeli
+        end
+
+        Ctrl --> View : redirect()->back()->with('success', 'Resi tersimpan, pesanan berstatus Dikirim')
+        View --> Seller : Tampilkan notifikasi sukses
+    end
+end
+deactivate Ctrl
+@enduml

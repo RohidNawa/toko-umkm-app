@@ -1,0 +1,47 @@
+@startuml
+title Sequence Diagram UC-07: Atur Jasa Kurir Aktif Toko
+
+autonumber
+actor "Pemilik Toko (Seller)" as Seller
+boundary "Store Courier\nView (Blade)" as View
+control "Seller\\Courier\nController" as Ctrl
+control "StorePolicy" as Policy
+entity "Courier &\nStoreCourier" as Model
+database "MySQL" as DB
+
+Seller -> Ctrl : GET /seller/couriers
+activate Ctrl
+Ctrl -> Policy : authorize('manage', $store)
+activate Policy
+Policy --> Ctrl : authorized
+deactivate Policy
+Ctrl -> Model : Courier::active()->get() & $store->couriers()->pluck('courier_id')
+activate Model
+Model -> DB : SELECT * FROM couriers WHERE is_active=1; SELECT * FROM store_couriers WHERE store_id=?
+DB --> Model : daftar master kurir & kurir aktif toko
+Model --> Ctrl : $couriers, $activeCourierIds
+deactivate Model
+Ctrl --> View : view('seller.couriers.index', compact('couriers', 'activeCourierIds'))
+deactivate Ctrl
+View --> Seller : Tampilkan checkbox daftar jasa kurir
+
+Seller -> Ctrl : PUT /seller/couriers (courier_ids[])
+activate Ctrl
+Ctrl -> Ctrl : validate(['courier_ids' => 'required|array|min:1', 'courier_ids.*' => 'exists:couriers,id,is_active,1'])
+
+alt Kurang dari 1 kurir dipilih atau ID tidak valid
+    Ctrl --> View : redirect()->back()->withErrors('Minimal 1 jasa kurir wajib aktif')
+    View --> Seller : Tampilkan peringatan validasi kurir
+else Minimal 1 kurir valid dipilih
+    Ctrl -> DB : DB::transaction()
+    Ctrl -> Model : $store->couriers()->sync($validated['courier_ids'])
+    activate Model
+    Model -> DB : DELETE/INSERT store_couriers WHERE store_id = ?
+    DB --> Model : tersinkronisasi
+    Model --> Ctrl : synced
+    deactivate Model
+    Ctrl --> View : redirect()->back()->with('success', 'Pengaturan kurir disimpan')
+    View --> Seller : Tampilkan notifikasi berhasil disimpan
+end
+deactivate Ctrl
+@enduml

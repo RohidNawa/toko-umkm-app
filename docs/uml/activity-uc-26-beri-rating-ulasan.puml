@@ -1,0 +1,44 @@
+@startuml
+title Activity Diagram UC-26: Beri Rating & Ulasan Produk
+
+|Pembeli (Customer)|
+start
+:Buka Detail Pesanan berstatus 'completed' & klik "Beri Ulasan";
+
+|Sistem TokoKita|
+:Verifikasi OrderPolicy (order milik pembeli & status == 'completed');
+|Database MySQL|
+:Ambil daftar order_items yang belum memiliki record di tabel reviews;
+|Sistem TokoKita|
+if (Masih ada item belum diulas?) then (Tidak)
+    :Tampilkan pesan "Semua produk pada pesanan ini sudah Anda ulas";
+    stop
+else (Ya)
+    :Tampilkan formulir ulasan per item produk (Rating 1–5 bintang, komentar, foto opsional);
+endif
+
+|Pembeli (Customer)|
+:Pilih rating bintang (1–5), tulis ulasan pengalaman belanja,\ndan unggah foto produk (opsional);
+:Klik "Kirim Ulasan";
+
+|Sistem TokoKita|
+:Validasi rating wajib (integer 1..5), teks ulasan, serta MIME/ukuran foto;
+if (Validasi lolos?) then (Tidak)
+    :Tampilkan pesan error validasi;
+    stop
+else (Ya)
+    if (Ada foto ulasan?) then (Ya)
+        :Simpan foto ke storage/app/public/reviews;
+    endif
+    |Database MySQL|
+    :Mulai DB::transaction();
+    :Insert record ke tabel reviews (user_id, store_id, product_id, order_item_id, rating, comment);
+    :Hitung ulang avg_rating & reviews_count pada tabel products;
+    :Hitung ulang avg_rating & reviews_count pada tabel stores;
+    :Commit transaksi;
+    :Kirim notifikasi ulasan baru ke Pemilik Toko;
+    |Sistem TokoKita|
+    :Tampilkan notifikasi "Terima kasih, ulasan Anda telah dipublikasikan";
+endif
+stop
+@enduml

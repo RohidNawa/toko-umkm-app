@@ -1,0 +1,934 @@
+@startuml TokoKita_Class_Diagram
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+skinparam shadowing false
+skinparam linetype ortho
+skinparam class {
+    BackgroundColor #F8FAFC
+    BorderColor #334155
+    ArrowColor #475569
+    HeaderBackgroundColor #E2E8F0
+}
+skinparam package {
+    BackgroundColor #FFFFFF
+    BorderColor #94A3B8
+    FontStyle bold
+}
+
+title Class Diagram Lengkap - Sistem E-Commerce UMKM "TokoKita"\n(Sintesis Use Case, Activity & Sequence Diagram - Arsitektur Laravel 10 MVC)
+
+' =====================================================================
+' PACKAGE 1: ELOQUENT MODELS (DOMAIN ENTITIES)
+' =====================================================================
+package "App\\Models" {
+
+    class User {
+        +id : bigint
+        +name : string
+        +email : string
+        +phone : string
+        +password : string
+        +role : enum('customer','seller','admin')
+        +avatar : string?
+        +is_active : boolean
+        +email_verified_at : timestamp?
+        --
+        +store() : HasOne
+        +addresses() : HasMany
+        +cart() : HasOne
+        +orders() : HasMany
+        +reviews() : HasMany
+        +notifications() : MorphMany
+        +unreadNotifications() : MorphMany
+        +hasVerifiedEmail() : bool
+        +markEmailAsVerified() : bool
+        +sendResetLinkNotification(token : string) : void
+    }
+
+    class UserAddress {
+        +id : bigint
+        +user_id : bigint
+        +label : string
+        +recipient_name : string
+        +phone : string
+        +province : string
+        +city_id : int
+        +city_name : string
+        +district : string
+        +postal_code : string
+        +detail_address : text
+        +is_default : boolean
+        --
+        +user() : BelongsTo
+        +setAsDefault() : void
+    }
+
+    class DatabaseNotification {
+        +id : uuid
+        +type : string
+        +notifiable_type : string
+        +notifiable_id : bigint
+        +data : json
+        +read_at : timestamp?
+        --
+        +markAsRead() : void
+    }
+
+    class Store {
+        +id : bigint
+        +user_id : bigint
+        +name : string
+        +slug : string
+        +category_name : string
+        +description : text?
+        +logo_path : string?
+        +banner_path : string?
+        +city_id : int
+        +district : string
+        +address : text
+        +phone : string
+        +operating_hours : string?
+        +status : enum('pending','approved','rejected','suspended')
+        +is_open : boolean
+        +bank_name : string
+        +account_number : string
+        +account_holder : string
+        +pending_balance : decimal(15,2)
+        +available_balance : decimal(15,2)
+        +avg_rating : decimal(3,2)
+        +reviews_count : int
+        +verified_at : timestamp?
+        +rejection_reason : text?
+        +suspension_reason : text?
+        +deleted_at : timestamp?
+        --
+        +owner() : BelongsTo
+        +products() : HasMany
+        +couriers() : BelongsToMany
+        +orders() : HasMany
+        +balanceLedgers() : HasMany
+        +withdrawals() : HasMany
+        +isOpenForCheckout() : bool
+    }
+
+    class Courier {
+        +id : bigint
+        +code : string
+        +name : string
+        +estimated_days : string
+        +is_active : boolean
+        --
+        +stores() : BelongsToMany
+        +shippingRates() : HasMany
+    }
+
+    class StoreCourier {
+        +id : bigint
+        +store_id : bigint
+        +courier_id : bigint
+    }
+
+    class ShippingRate {
+        +id : bigint
+        +courier_id : bigint
+        +origin_city_id : int
+        +destination_city_id : int
+        +cost_per_kg : decimal(12,2)
+        --
+        +courier() : BelongsTo
+        +calculateCost(weightKg : int) : decimal
+    }
+
+    class Category {
+        +id : bigint
+        +parent_id : bigint?
+        +name : string
+        +slug : string
+        +icon : string?
+        +is_active : boolean
+        --
+        +parent() : BelongsTo
+        +children() : HasMany
+        +products() : HasMany
+    }
+
+    class Product {
+        +id : bigint
+        +store_id : bigint
+        +category_id : bigint
+        +name : string
+        +slug : string
+        +sku : string
+        +description : text
+        +condition : enum('new','used')
+        +price : decimal(15,2)
+        +promo_type : enum('fixed','percent')?
+        +promo_value : decimal(15,2)?
+        +promo_price : decimal(15,2)?
+        +promo_start_at : datetime?
+        +promo_end_at : datetime?
+        +weight_gram : int
+        +low_stock_threshold : int
+        +min_order : int
+        +status : enum('active','draft','archived','archived_by_admin')
+        +moderation_note : text?
+        +views_count : bigint
+        +total_sold : bigint
+        +avg_rating : decimal(3,2)
+        +reviews_count : int
+        +deleted_at : timestamp?
+        --
+        +store() : BelongsTo
+        +category() : BelongsTo
+        +images() : HasMany
+        +thumbnail() : HasOne
+        +variants() : HasMany
+        +reviews() : HasMany
+        +isPromoActive() : bool
+        +getActivePrice() : decimal
+    }
+
+    class ProductImage {
+        +id : bigint
+        +product_id : bigint
+        +image_path : string
+        +is_thumbnail : boolean
+        +sort_order : int
+        --
+        +product() : BelongsTo
+    }
+
+    class ProductVariant {
+        +id : bigint
+        +product_id : bigint
+        +sku : string
+        +attribute_summary : string
+        +price : decimal(15,2)
+        +stock : int
+        +weight_gram : int
+        +is_default : boolean
+        +is_active : boolean
+        +deleted_at : timestamp?
+        --
+        +product() : BelongsTo
+        +stockMovements() : HasMany
+        +cartItems() : HasMany
+        +isLowStock() : bool
+    }
+
+    class StockMovement {
+        +id : bigint
+        +product_variant_id : bigint
+        +store_id : bigint
+        +movement_type : enum('initial','restock','order_reserved','order_cancelled','order_expired','adjustment')
+        +qty_change : int
+        +stock_before : int
+        +stock_after : int
+        +reference_type : string?
+        +reference_id : bigint?
+        +notes : text?
+        +created_at : timestamp
+        --
+        +variant() : BelongsTo
+        +store() : BelongsTo
+        +scopeFilterDate(query, from, to) : Builder
+    }
+
+    class Cart {
+        +id : bigint
+        +user_id : bigint
+        --
+        +user() : BelongsTo
+        +items() : HasMany
+        +groupedByStore() : Collection
+    }
+
+    class CartItem {
+        +id : bigint
+        +cart_id : bigint
+        +product_variant_id : bigint
+        +qty : int
+        +is_selected : boolean
+        --
+        +cart() : BelongsTo
+        +variant() : BelongsTo
+        +getSubtotal() : decimal
+    }
+
+    class PaymentGroup {
+        +id : bigint
+        +user_id : bigint
+        +code : string
+        +total_amount : decimal(15,2)
+        +service_fee : decimal(12,2)
+        +status : enum('unpaid','paid','expired','cancelled')
+        +expired_at : datetime
+        --
+        +user() : BelongsTo
+        +orders() : HasMany
+        +payment() : HasOne
+    }
+
+    class Order {
+        +id : bigint
+        +payment_group_id : bigint
+        +user_id : bigint
+        +store_id : bigint
+        +order_number : string
+        +status : enum('pending_payment','paid','processing','shipped','completed','cancelled','complained','refunded')
+        +shipping_address_snapshot : json
+        +courier_name : string
+        +shipping_cost : decimal(12,2)
+        +subtotal : decimal(15,2)
+        +discount_total : decimal(15,2)
+        +platform_fee : decimal(12,2)
+        +net_amount : decimal(15,2)
+        +buyer_note : text?
+        +cancelled_by : enum('buyer','seller','system')?
+        +cancellation_reason : text?
+        +processed_at : datetime?
+        +shipped_at : datetime?
+        +auto_complete_at : datetime?
+        +completed_at : datetime?
+        +completed_by : enum('buyer','system','admin')?
+        +deleted_at : timestamp?
+        --
+        +paymentGroup() : BelongsTo
+        +user() : BelongsTo
+        +store() : BelongsTo
+        +items() : HasMany
+        +shipment() : HasOne
+        +statusHistories() : HasMany
+        +activeComplaint() : HasOne
+    }
+
+    class OrderItem {
+        +id : bigint
+        +order_id : bigint
+        +product_id : bigint
+        +product_variant_id : bigint
+        +product_name_snapshot : string
+        +variant_snapshot : string
+        +unit_price_snapshot : decimal(15,2)
+        +weight_gram_snapshot : int
+        +qty : int
+        +subtotal : decimal(15,2)
+        --
+        +order() : BelongsTo
+        +product() : BelongsTo
+        +variant() : BelongsTo
+        +review() : HasOne
+    }
+
+    class OrderStatusHistory {
+        +id : bigint
+        +order_id : bigint
+        +status : string
+        +actor_type : string
+        +note : text?
+        +created_at : timestamp
+        --
+        +order() : BelongsTo
+    }
+
+    class Payment {
+        +id : bigint
+        +payment_group_id : bigint
+        +method : enum('midtrans','manual_transfer')
+        +snap_token : string?
+        +payment_url : string?
+        +proof_path : string?
+        +sender_name : string?
+        +bank_name : string?
+        +transfer_date : date?
+        +status : enum('pending','waiting_verification','paid','expired','failed','rejected','cancelled')
+        +verified_by : bigint?
+        +rejection_reason : text?
+        +raw_payload : json?
+        +paid_at : datetime?
+        --
+        +paymentGroup() : BelongsTo
+        +verifier() : BelongsTo
+    }
+
+    class Shipment {
+        +id : bigint
+        +order_id : bigint
+        +courier_name : string
+        +tracking_number : string
+        +notes : text?
+        +shipped_at : datetime
+        --
+        +order() : BelongsTo
+    }
+
+    class StoreBalanceLedger {
+        +id : bigint
+        +store_id : bigint
+        +order_id : bigint?
+        +withdrawal_id : bigint?
+        +type : enum('escrow_in','order_release','platform_fee','escrow_refund','withdrawal_hold','withdrawal_completed','withdrawal_refund')
+        +balance_type : enum('pending','available')
+        +amount : decimal(15,2)
+        +description : string
+        +created_at : timestamp
+        --
+        +store() : BelongsTo
+        +order() : BelongsTo
+        +withdrawal() : BelongsTo
+    }
+
+    class Withdrawal {
+        +id : bigint
+        +store_id : bigint
+        +amount : decimal(15,2)
+        +bank_name : string
+        +account_number : string
+        +account_holder : string
+        +status : enum('pending','completed','rejected')
+        +reference_number : string?
+        +proof_path : string?
+        +notes : text?
+        +rejection_reason : text?
+        +processed_by : bigint?
+        +processed_at : datetime?
+        --
+        +store() : BelongsTo
+        +processor() : BelongsTo
+    }
+
+    class Review {
+        +id : bigint
+        +user_id : bigint
+        +store_id : bigint
+        +product_id : bigint
+        +order_item_id : bigint
+        +rating : tinyint
+        +comment : text
+        +photo_path : string?
+        +seller_reply : text?
+        +seller_replied_at : datetime?
+        +is_visible : boolean
+        --
+        +user() : BelongsTo
+        +store() : BelongsTo
+        +product() : BelongsTo
+        +orderItem() : BelongsTo
+    }
+
+    class Complaint {
+        +id : bigint
+        +order_id : bigint
+        +user_id : bigint
+        +store_id : bigint
+        +issue_type : string
+        +description : text
+        +expected_solution : string
+        +evidence_photos : json
+        +status : enum('open','responded_by_seller','resolved_refund','resolved_seller')
+        +admin_note : text?
+        +resolved_by : bigint?
+        +resolved_at : datetime?
+        --
+        +order() : BelongsTo
+        +user() : BelongsTo
+        +store() : BelongsTo
+        +messages() : HasMany
+        +resolver() : BelongsTo
+    }
+
+    class ComplaintMessage {
+        +id : bigint
+        +complaint_id : bigint
+        +user_id : bigint
+        +message : text
+        +attachment_path : string?
+        +created_at : timestamp
+        --
+        +complaint() : BelongsTo
+        +sender() : BelongsTo
+    }
+
+    class PlatformSetting {
+        +id : bigint
+        +key : string
+        +value : text
+        --
+        {static} +getValue(key : string) : mixed
+        {static} +setMany(data : array) : void
+        {static} +getBankAccounts() : array
+    }
+}
+
+' =====================================================================
+' PACKAGE 2: SERVICES (BUSINESS LOGIC LAYER)
+' =====================================================================
+package "App\\Services" {
+
+    class CheckoutService {
+        +processCheckout(user : User, data : array) : PaymentGroup
+        +calculateShippingCost(store : Store, destCityId : int, courierId : int, weightGram : int) : decimal
+        +reserveStockAtomically(variantId : int, qty : int) : void
+    }
+
+    class StockService {
+        +restock(variant : ProductVariant, qty : int, notes : string?) : void
+        +adjust(variant : ProductVariant, newStock : int, reason : string) : void
+        +releaseOrderStock(order : Order, type : string) : void
+    }
+
+    class PaymentService {
+        +createSnapTransaction(group : PaymentGroup, user : User) : string
+        +verifyMidtransSignature(payload : array) : bool
+        +handleWebhook(payload : array) : void
+    }
+
+    class FinanceService {
+        +recordEscrowIn(order : Order) : void
+        +releaseEscrowToAvailable(order : Order) : void
+        +refundEscrow(order : Order) : void
+        +requestWithdrawal(store : Store, amount : decimal, notes : string?) : Withdrawal
+        +completeWithdrawal(withdrawal : Withdrawal, admin : User, refNo : string) : void
+        +rejectWithdrawal(withdrawal : Withdrawal, admin : User, reason : string) : void
+    }
+
+    class ReportService {
+        +getSellerDashboardSummary(storeId : int, period : string) : array
+        +getPeriodicSalesReport(storeId : int, start : date, end : date, groupBy : string) : array
+        +getTransactionDetailsReport(storeId : int, filters : array) : array
+        +getTopProductsReport(storeId : int, filters : array) : array
+        +getSalesByCategoryReport(storeId : int, start : date, end : date) : array
+        +getInventoryStatusReport(storeId : int, filters : array) : array
+        +getStockCardReport(storeId : int, filters : array) : array
+        +getStoreBalanceReport(storeId : int, filters : array) : array
+        +getCancellationAndComplaintReport(storeId : int, filters : array) : array
+        +getAdminExecutiveDashboard(range : string) : array
+        +getCrossStoreTransactionReport(filters : array) : array
+        +getPlatformPayoutReport(filters : array) : array
+        +getReportDataForExport(type : string, filters : array, scope : array) : array
+    }
+}
+
+' =====================================================================
+' PACKAGE 3: POLICIES & FORM REQUESTS
+' =====================================================================
+package "App\\Policies" {
+    class StorePolicy {
+        +manage(user : User, store : Store) : bool
+    }
+    class ProductPolicy {
+        +update(user : User, product : Product) : bool
+        +delete(user : User, product : Product) : bool
+    }
+    class OrderPolicy {
+        +view(user : User, order : Order) : bool
+        +cancel(user : User, order : Order) : bool
+        +complete(user : User, order : Order) : bool
+        +complain(user : User, order : Order) : bool
+        +review(user : User, order : Order) : bool
+        +manageBySeller(user : User, order : Order) : bool
+    }
+    class ReviewPolicy {
+        +reply(user : User, review : Review) : bool
+    }
+    class ComplaintPolicy {
+        +respond(user : User, complaint : Complaint) : bool
+    }
+}
+
+package "App\\Http\\Requests" {
+    class RegisterRequest {
+        +rules() : array
+    }
+    class LoginRequest {
+        +rules() : array
+        +ensureIsNotRateLimited() : void
+        +authenticate() : void
+    }
+    class StoreRequest {
+        +rules() : array
+    }
+    class ProductRequest {
+        +rules() : array
+    }
+    class VariantRequest {
+        +rules() : array
+    }
+    class PromoRequest {
+        +rules() : array
+    }
+    class CheckoutRequest {
+        +rules() : array
+    }
+    class ManualPaymentRequest {
+        +rules() : array
+    }
+    class WithdrawalRequest {
+        +rules() : array
+    }
+    class ShipmentRequest {
+        +rules() : array
+    }
+    class ReviewRequest {
+        +rules() : array
+    }
+    class ComplaintRequest {
+        +rules() : array
+    }
+    class ReportFilterRequest {
+        +rules() : array
+    }
+}
+
+' =====================================================================
+' PACKAGE 4: CONTROLLERS (PUBLIC, CUSTOMER, SELLER, ADMIN)
+' =====================================================================
+package "App\\Http\\Controllers\\PublicAndAuth" {
+    class RegisteredUserController {
+        +create() : View
+        +store(req : RegisterRequest) : RedirectResponse
+        +verifyEmail(id : int, hash : string) : RedirectResponse
+    }
+    class AuthController {
+        +showLogin() : View
+        +login(req : LoginRequest) : RedirectResponse
+        +sendResetLink(req : Request) : RedirectResponse
+        +resetPassword(req : Request) : RedirectResponse
+    }
+    class CatalogController {
+        +index(req : Request) : View
+    }
+    class ProductPublicController {
+        +show(slug : string) : View
+    }
+    class NotificationController {
+        +index() : View
+        +markAsRead(id : string) : RedirectResponse
+        +markAllAsRead() : RedirectResponse
+    }
+    class InvoiceController {
+        +download(order : Order) : Response
+    }
+    class WebhookController {
+        +handleMidtrans(req : Request) : JsonResponse
+    }
+    class ReportController {
+        +export(type : string, req : ReportFilterRequest) : Response
+    }
+}
+
+package "App\\Http\\Controllers\\Customer" {
+    class ProfileAddressController {
+        +index() : View
+        +updateProfile(req : Request) : RedirectResponse
+        +storeAddress(req : Request) : RedirectResponse
+        +setDefaultAddress(address : UserAddress) : RedirectResponse
+        +destroyAddress(address : UserAddress) : RedirectResponse
+    }
+    class StoreOnboardingController {
+        +create() : View
+        +store(req : StoreRequest) : RedirectResponse
+    }
+    class CartController {
+        +index() : View
+        +addItem(req : Request) : RedirectResponse
+        +updateQty(item : CartItem) : JsonResponse
+        +toggleSelect(item : CartItem) : JsonResponse
+        +destroy(item : CartItem) : RedirectResponse
+    }
+    class CheckoutController {
+        +index() : View
+        +store(req : CheckoutRequest) : RedirectResponse
+    }
+    class PaymentController {
+        +show(code : string) : View
+    }
+    class ManualPaymentController {
+        +create(code : string) : View
+        +store(code : string, req : ManualPaymentRequest) : RedirectResponse
+    }
+    class "Customer\\OrderController" as CustomerOrderController {
+        +index(req : Request) : View
+        +show(orderNumber : string) : View
+        +cancel(order : Order, req : Request) : RedirectResponse
+        +complete(order : Order) : RedirectResponse
+    }
+    class "Customer\\ComplaintController" as CustomerComplaintController {
+        +create(order : Order) : View
+        +store(order : Order, req : ComplaintRequest) : RedirectResponse
+    }
+    class "Customer\\ReviewController" as CustomerReviewController {
+        +create(order : Order) : View
+        +store(order : Order, req : ReviewRequest) : RedirectResponse
+    }
+}
+
+package "App\\Http\\Controllers\\Seller" {
+    class "Seller\\DashboardController" as SellerDashboardController {
+        +index(req : Request) : View
+    }
+    class "Seller\\StoreController" as SellerStoreController {
+        +settings() : View
+        +updateProfile(req : Request) : RedirectResponse
+        +toggleOpen() : RedirectResponse
+        +updateBank(req : Request) : RedirectResponse
+    }
+    class "Seller\\CourierController" as SellerCourierController {
+        +index() : View
+        +update(req : Request) : RedirectResponse
+    }
+    class "Seller\\ProductController" as SellerProductController {
+        +index() : View
+        +store(req : ProductRequest) : RedirectResponse
+        +update(product : Product, req : ProductRequest) : RedirectResponse
+        +destroy(product : Product) : RedirectResponse
+    }
+    class "Seller\\VariantController" as SellerVariantController {
+        +index(product : Product) : View
+        +store(product : Product, req : VariantRequest) : RedirectResponse
+        +update(variant : ProductVariant, req : VariantRequest) : RedirectResponse
+        +destroy(variant : ProductVariant) : RedirectResponse
+    }
+    class "Seller\\ProductPromoController" as SellerProductPromoController {
+        +edit(product : Product) : View
+        +update(product : Product, req : PromoRequest) : RedirectResponse
+        +destroy(product : Product) : RedirectResponse
+    }
+    class "Seller\\StockController" as SellerStockController {
+        +index() : View
+        +restock(variant : ProductVariant, req : Request) : RedirectResponse
+        +adjust(variant : ProductVariant, req : Request) : RedirectResponse
+        +movements(variant : ProductVariant) : View
+    }
+    class "Seller\\OrderController" as SellerOrderController {
+        +index(req : Request) : View
+        +process(order : Order) : RedirectResponse
+        +reject(order : Order, req : Request) : RedirectResponse
+    }
+    class "Seller\\OrderDocumentController" as SellerOrderDocumentController {
+        +print(order : Order, req : Request) : Response
+    }
+    class "Seller\\ShipmentController" as SellerShipmentController {
+        +ship(order : Order, req : ShipmentRequest) : RedirectResponse
+    }
+    class "Seller\\InteractionController" as SellerInteractionController {
+        +reviews() : View
+        +replyReview(review : Review, req : Request) : RedirectResponse
+        +showComplaint(complaint : Complaint) : View
+        +respondComplaint(complaint : Complaint, req : Request) : RedirectResponse
+    }
+    class "Seller\\WithdrawalController" as SellerWithdrawalController {
+        +index() : View
+        +store(req : WithdrawalRequest) : RedirectResponse
+    }
+    class "Seller\\ReportController" as SellerReportController {
+        +sales(req : ReportFilterRequest) : View
+        +transactions(req : ReportFilterRequest) : View
+        +topProducts(req : ReportFilterRequest) : View
+        +categories(req : ReportFilterRequest) : View
+        +inventory(req : Request) : View
+        +stockMovements(req : ReportFilterRequest) : View
+        +balance(req : ReportFilterRequest) : View
+        +cancellations(req : ReportFilterRequest) : View
+    }
+}
+
+package "App\\Http\\Controllers\\Admin" {
+    class "Admin\\DashboardController" as AdminDashboardController {
+        +index(req : Request) : View
+    }
+    class "Admin\\StoreController" as AdminStoreController {
+        +index(req : Request) : View
+        +show(store : Store) : View
+        +approve(store : Store) : RedirectResponse
+        +reject(store : Store, req : Request) : RedirectResponse
+        +suspend(store : Store, req : Request) : RedirectResponse
+        +unsuspend(store : Store) : RedirectResponse
+    }
+    class "Admin\\ModerationController" as AdminModerationController {
+        +users(req : Request) : View
+        +toggleUserActive(user : User) : RedirectResponse
+        +products() : View
+        +takedownProduct(product : Product, req : Request) : RedirectResponse
+        +reviews() : View
+        +hideReview(review : Review) : RedirectResponse
+    }
+    class "Admin\\MasterSettingController" as AdminMasterSettingController {
+        +saveCategory(req : Request) : RedirectResponse
+        +saveCourier(req : Request) : RedirectResponse
+        +saveShippingRate(req : Request) : RedirectResponse
+        +updateSettings(req : Request) : RedirectResponse
+    }
+    class "Admin\\FinanceController" as AdminFinanceController {
+        +manualPayments() : View
+        +approveManualPayment(payment : Payment) : RedirectResponse
+        +rejectManualPayment(payment : Payment, req : Request) : RedirectResponse
+        +withdrawals(req : Request) : View
+        +completeWithdrawal(withdrawal : Withdrawal, req : Request) : RedirectResponse
+        +rejectWithdrawal(withdrawal : Withdrawal, req : Request) : RedirectResponse
+    }
+    class "Admin\\ComplaintController" as AdminComplaintController {
+        +index() : View
+        +show(complaint : Complaint) : View
+        +resolve(complaint : Complaint, req : Request) : RedirectResponse
+    }
+    class "Admin\\ReportController" as AdminReportController {
+        +stores(req : ReportFilterRequest) : View
+        +payouts(req : ReportFilterRequest) : View
+    }
+}
+
+' =====================================================================
+' PACKAGE 5: CONSOLE & EXPORTS
+' =====================================================================
+package "App\\Console & Exports" {
+
+    class ProcessOrderAutomation {
+        +signature : string = "orders:process-automation"
+        --
+        +handle(finSvc : FinanceService, stockSvc : StockService) : int
+        -autoCancelExpiredPayments() : void
+        -autoCompleteShippedOrders() : void
+    }
+
+    class GenericReportExport {
+        -reportPayload : array
+        --
+        +collection() : Collection
+        +headings() : array
+        +columnFormats() : array
+    }
+}
+
+' =====================================================================
+' RELASI ANTAR MODEL (DOMAIN RELATIONSHIPS)
+' =====================================================================
+User "1" *-- "0..*" UserAddress : memiliki
+User "1" -- "0..1" Store : memiliki (1:1)
+User "1" *-- "0..1" Cart : memiliki
+User "1" -- "0..*" PaymentGroup : membuat
+User "1" -- "0..*" Order : memesan
+User "1" -- "0..*" Review : menulis
+User "1" -- "0..*" Complaint : mengajukan
+User "1" -- "0..*" DatabaseNotification : menerima
+
+Store "1" -- "0..*" Product : menjual
+Store "1" -- "0..*" Order : menerima
+Store "1" *-- "0..*" StoreBalanceLedger : mencatat
+Store "1" -- "0..*" Withdrawal : mengajukan
+Store "1" -- "0..*" Complaint : terkait
+Store "1" -- "0..*" StoreCourier : mengaktifkan
+Courier "1" -- "0..*" StoreCourier : didukung oleh
+Courier "1" -- "0..*" ShippingRate : memiliki tarif
+
+Category "0..1" -- "0..*" Category : induk (2 level)
+Category "1" -- "0..*" Product : mengelompokkan
+
+Product "1" *-- "1..5" ProductImage : memiliki foto
+Product "1" *-- "1..*" ProductVariant : memiliki varian
+Product "1" -- "0..*" Review : mendapat ulasan
+
+ProductVariant "1" -- "0..*" StockMovement : mencatat mutasi
+ProductVariant "1" -- "0..*" CartItem : berada di
+ProductVariant "1" -- "0..*" OrderItem : dipesan sebagai
+
+Cart "1" *-- "0..*" CartItem : berisi
+
+PaymentGroup "1" *-- "1..*" Order : memecah per toko
+PaymentGroup "1" *-- "0..1" Payment : dibayar via
+
+Order "1" *-- "1..*" OrderItem : berisi item
+Order "1" *-- "1..*" OrderStatusHistory : mencatat riwayat
+Order "1" *-- "0..1" Shipment : dikirim via
+Order "1" -- "0..1" Complaint : dikomplain
+Order "1" -- "0..*" StoreBalanceLedger : memicu ledger
+
+OrderItem "1" -- "0..1" Review : diulas
+
+Complaint "1" *-- "0..*" ComplaintMessage : berisi diskusi
+
+' =====================================================================
+' RELASI ANTAR LAYER (CONTROLLERS -> SERVICES / POLICIES / MODELS)
+' =====================================================================
+RegisteredUserController ..> RegisterRequest
+AuthController ..> LoginRequest
+WebhookController ..> PaymentService
+InvoiceController ..> OrderPolicy
+ReportController ..> ReportService
+ReportController ..> ReportFilterRequest
+ReportController ..> GenericReportExport
+
+CheckoutController ..> CheckoutRequest
+CheckoutController ..> CheckoutService
+PaymentController ..> PaymentService
+ManualPaymentController ..> ManualPaymentRequest
+CustomerOrderController ..> OrderPolicy
+CustomerOrderController ..> FinanceService
+CustomerComplaintController ..> ComplaintRequest
+CustomerComplaintController ..> OrderPolicy
+CustomerReviewController ..> ReviewRequest
+CustomerReviewController ..> OrderPolicy
+
+SellerDashboardController ..> ReportService
+SellerDashboardController ..> StorePolicy
+SellerStoreController ..> StorePolicy
+SellerCourierController ..> StorePolicy
+SellerProductController ..> ProductRequest
+SellerProductController ..> ProductPolicy
+SellerVariantController ..> VariantRequest
+SellerVariantController ..> ProductPolicy
+SellerProductPromoController ..> PromoRequest
+SellerProductPromoController ..> ProductPolicy
+SellerStockController ..> StockService
+SellerStockController ..> StorePolicy
+SellerOrderController ..> OrderPolicy
+SellerOrderController ..> FinanceService
+SellerOrderDocumentController ..> OrderPolicy
+SellerShipmentController ..> ShipmentRequest
+SellerShipmentController ..> OrderPolicy
+SellerInteractionController ..> ReviewPolicy
+SellerInteractionController ..> ComplaintPolicy
+SellerWithdrawalController ..> WithdrawalRequest
+SellerWithdrawalController ..> StorePolicy
+SellerReportController ..> ReportService
+SellerReportController ..> ReportFilterRequest
+
+AdminDashboardController ..> ReportService
+AdminFinanceController ..> FinanceService
+AdminComplaintController ..> FinanceService
+AdminReportController ..> ReportService
+AdminReportController ..> ReportFilterRequest
+
+CheckoutService ..> Store
+CheckoutService ..> ShippingRate
+CheckoutService ..> ProductVariant
+CheckoutService ..> StockMovement
+CheckoutService ..> PaymentGroup
+CheckoutService ..> Order
+
+StockService ..> ProductVariant
+StockService ..> StockMovement
+
+PaymentService ..> PaymentGroup
+PaymentService ..> Payment
+PaymentService ..> FinanceService
+
+FinanceService ..> Store
+FinanceService ..> StoreBalanceLedger
+FinanceService ..> Withdrawal
+FinanceService ..> PlatformSetting
+
+ReportService ..> Order
+ReportService ..> OrderItem
+ReportService ..> ProductVariant
+ReportService ..> StockMovement
+ReportService ..> StoreBalanceLedger
+ReportService ..> Withdrawal
+ReportService ..> Complaint
+
+ProcessOrderAutomation ..> FinanceService
+ProcessOrderAutomation ..> StockService
+ProcessOrderAutomation ..> PaymentGroup
+ProcessOrderAutomation ..> Order
+
+@enduml

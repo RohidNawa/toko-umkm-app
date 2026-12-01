@@ -1,0 +1,55 @@
+@startuml
+title Activity Diagram UC-19: Proses Webhook & Validasi Signature Bayar
+
+|Payment Gateway (Midtrans Sandbox)|
+start
+:Kirim HTTP POST JSON ke endpoint /webhooks/midtrans;
+
+|Sistem TokoKita|
+:Baca payload JSON (order_id, status_code, gross_amount, signature_key, transaction_status);
+:Hitung SHA-512 hash dari (order_id + status_code + gross_amount + ServerKey);
+if (Signature cocok?) then (Tidak)
+    :Catat peringatan keamanan di log & balas HTTP 403 Invalid Signature;
+    stop
+else (Ya)
+    |Database MySQL|
+    :Cari record payments & payment_groups berdasarkan order_id (lockForUpdate());
+    if (Record ditemukan?) then (Tidak)
+        |Sistem TokoKita|
+        :Balas HTTP 404 Not Found;
+        stop
+    elseif (Status sudah final 'paid' / idempoten?) then (Ya)
+        |Sistem TokoKita|
+        :Abaikan duplikasi webhook & balas HTTP 200 OK;
+        stop
+    endif
+
+    if (transaction_status == 'settlement' atau 'capture' valid?) then (Lunas)
+        |Database MySQL|
+        :Mulai DB::transaction();
+        :Update payments.status = 'paid', paid_at = NOW(), raw_payload;
+        :Update payment_groups.status = 'paid';
+        :Loop semua orders dalam payment_group:\nupdate status = 'paid' & insert order_status_histories;
+        :Jalankan UC-20 (Catat Saldo Escrow masing-masing toko);
+        :Commit DB::transaction();
+        |Sistem TokoKita|
+        fork
+            :Kirim notifikasi pesanan baru ke masing-masing Pemilik Toko;
+        fork again
+            :Kirim email & notifikasi konfirmasi pembayaran ke Pembeli;
+        end fork
+    elseif (transaction_status == 'expire' atau 'cancel' atau 'deny'?) then (Gagal/Kedaluwarsa)
+        |Database MySQL|
+        :Mulai DB::transaction();
+        :Update payments.status = 'expired'/'failed' & payment_groups.status = 'cancelled';
+        :Loop semua orders terkait: ubah status = 'cancelled',\nkembalikan stok varian (+qty) & catat stock_movements ('order_cancelled');
+        :Commit DB::transaction();
+        |Sistem TokoKita|
+        :Kirim notifikasi pembayaran gagal/kedaluwarsa ke Pembeli;
+    else (Pending)
+        :Pertahankan status 'pending';
+    endif
+    :Balas HTTP 200 OK ke Midtrans;
+endif
+stop
+@enduml

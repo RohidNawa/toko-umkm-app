@@ -1,0 +1,62 @@
+@startuml
+title Sequence Diagram UC-26: Beri Rating & Ulasan Produk
+
+autonumber
+actor "Pembeli (Customer)" as Buyer
+boundary "Review Form\nView (Blade)" as View
+control "Customer\\Review\nController" as Ctrl
+control "OrderPolicy &\nReviewRequest" as Guard
+control "Laravel Storage" as Storage
+entity "OrderItem, Review,\nProduct & Store" as Model
+control "Notification Service" as Notif
+database "MySQL" as DB
+
+Buyer -> Ctrl : GET /orders/{order}/reviews/create
+activate Ctrl
+Ctrl -> Guard : authorize('review', $order) [milik pembeli & status == 'completed']
+Ctrl -> Model : $order->items()->whereDoesntHave('review')->get()
+Model -> DB : SELECT order_items.* WHERE order_id=? AND id NOT IN (SELECT order_item_id FROM reviews)
+DB --> Model : $unreviewedItems
+
+alt Semua item pada pesanan sudah diulas
+    Ctrl --> View : redirect()->back()->with('info', 'Semua produk pada pesanan ini sudah Anda ulas')
+    View --> Buyer : Tampilkan pesan sudah diulas
+else Masih ada item yang belum diulas
+    Ctrl --> View : view('customer.reviews.create', compact('order', 'unreviewedItems'))
+    View --> Buyer : Tampilkan formulir ulasan per item produk (bintang 1–5, komentar, foto)
+end
+deactivate Ctrl
+
+Buyer -> Ctrl : POST /orders/{order}/reviews (order_item_id, rating, comment, photo)
+activate Ctrl
+Ctrl -> Guard : ReviewRequest::validate(rating integer:1..5, comment, photo image max:2048)
+activate Guard
+
+alt Validasi gagal
+    Guard --> Ctrl : ValidationException
+    Ctrl --> View : redirect()->back()->withErrors()
+    View --> Buyer : Tampilkan pesan error validasi
+else Validasi lolos
+    Guard --> Ctrl : validated data
+    deactivate Guard
+    opt Ada foto ulasan diunggah
+        Ctrl -> Storage : store('public/reviews')
+        activate Storage
+        Storage --> Ctrl : $photoPath
+        deactivate Storage
+    end
+
+    Ctrl -> DB : DB::beginTransaction()
+    Ctrl -> Model : Review::create(user_id, store_id, product_id, order_item_id, rating, comment, photo_path)
+    Model -> DB : INSERT INTO reviews (...)
+    Ctrl -> Model : Hitung ulang avg_rating & reviews_count pada Product & Store terkait
+    Model -> DB : UPDATE products SET avg_rating=?, reviews_count=?; UPDATE stores SET avg_rating=?, reviews_count=?
+    Ctrl -> DB : DB::commit()
+
+    Ctrl -> Notif : Kirim notifikasi ulasan baru ke Pemilik Toko
+    Notif -> DB : INSERT INTO notifications (...)
+    Ctrl --> View : redirect()->back()->with('success', 'Terima kasih, ulasan Anda dipublikasikan')
+    View --> Buyer : Tampilkan notifikasi sukses
+end
+deactivate Ctrl
+@enduml

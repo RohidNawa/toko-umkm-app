@@ -1,0 +1,37 @@
+@startuml
+title Activity Diagram LAP-10: Lihat Dashboard Eksekutif & Grafik Pertumbuhan Platform
+
+|Administrator Platform (Admin)|
+start
+:Masuk ke Dashboard Admin TokoKita;
+:Pilih filter rentang waktu analisis (Bulan Berjalan / 6 Bulan / 12 Bulan);
+
+|Sistem TokoKita (ReportService)|
+:Verifikasi Middleware role:admin;
+
+|Database MySQL|
+fork
+    :Hitung KPI agregat platform:\n- Total GMV (Gross Merchandise Value) transaksi selesai\n- Total pendapatan komisi biaya admin platform\n- Total pesanan berhasil lintas toko\n- Jumlah toko aktif & antrean toko pending verifikasi\n- Jumlah pembeli terdaftar & antrean payout/komplain terbuka;
+fork again
+    :Query tren GMV & pendapatan komisi bulanan (Line/Bar Chart);
+fork again
+    :Query pertumbuhan registrasi Pembeli baru & Toko UMKM baru per bulan;
+fork again
+    :Query distribusi transaksi berdasarkan kategori produk teratas;
+end fork
+
+|Sistem TokoKita (ReportService)|
+:Konversi seluruh dataset agregat menjadi JSON untuk Chart.js (Multi-Series);
+:Render Dashboard Eksekutif Admin beserta kartu KPI, 3 Grafik Analitik,\ndan daftar antrean tugas prioritas Admin;
+
+|Administrator Platform (Admin)|
+if (Klik tautan antrean prioritas?) then (Verifikasi Toko Pending)
+    :Arahkan ke UC-33;
+elseif (Proses Payout Pending) then
+    :Arahkan ke UC-36;
+elseif (Lihat Sengketa Komplain) then
+    :Arahkan ke UC-37;
+else (Selesai Memantau)
+endif
+stop
+@enduml

@@ -1,0 +1,55 @@
+@startuml
+title Sequence Diagram UC-17: Bayar Pesanan via Payment Gateway
+
+autonumber
+actor "Pembeli (Customer)" as Buyer
+boundary "Payment View\n(Blade + Snap.js)" as View
+control "PaymentController" as Ctrl
+control "PaymentService\n(Midtrans SDK)" as Svc
+entity "PaymentGroup &\nPayment" as Model
+participant "Midtrans Snap API\n(Sandbox)" as Midtrans
+database "MySQL" as DB
+
+Buyer -> Ctrl : GET /payments/{paymentGroupCode}
+activate Ctrl
+Ctrl -> Model : PaymentGroup::with(['payment', 'orders'])->whereCode($code)->firstOrFail()
+Model -> DB : SELECT * FROM payment_groups JOIN payments WHERE code = ?
+DB --> Model : $paymentGroup
+
+alt Status sudah lunas ('paid') atau melewati expired_at
+    Ctrl --> View : view('customer.payments.status', compact('paymentGroup'))
+    View --> Buyer : Tampilkan status pembayaran saat ini & hentikan token baru
+else Status masih 'unpaid' dan belum kedaluwarsa
+    alt Snap token belum ada atau sudah kadaluwarsa
+        Ctrl -> Svc : createSnapTransaction($paymentGroup, $user)
+        activate Svc
+        Svc -> Svc : Susun payload (order_id=code, gross_amount, customer_details)
+        Svc -> Midtrans : POST /snap/v1/transactions (ServerKey)
+        activate Midtrans
+        Midtrans --> Svc : Response JSON (token, redirect_url) / Error
+        deactivate Midtrans
+
+        alt Respons API Midtrans gagal
+            Svc --> Ctrl : MidtransException (Catat ke Laravel Log)
+            Ctrl --> View : view('customer.payments.error', opsi coba lagi / transfer manual)
+            View --> Buyer : Tampilkan opsi coba lagi atau transfer manual
+        else Respons API berhasil
+            Svc -> Model : Payment::updateOrCreate(['payment_group_id' => id], ['snap_token' => token, 'status' => 'pending'])
+            Model -> DB : INSERT / UPDATE payments
+            Svc --> Ctrl : $snapToken
+            deactivate Svc
+        end
+    end
+
+    Ctrl --> View : view('customer.payments.show', compact('paymentGroup', 'snapToken'))
+    View --> Buyer : Tampilkan widget Midtrans Snap (VA, QRIS, e-Wallet) & timer mundur
+end
+deactivate Ctrl
+
+Buyer -> Midtrans : Pilih kanal & selesaikan pembayaran pada popup Snap
+activate Midtrans
+Midtrans --> View : Callback frontend onSuccess / onPending
+View --> Buyer : Tampilkan status "Menunggu Verifikasi / Pembayaran Diproses"
+Midtrans -> Ctrl : [Asinkron] POST /webhooks/midtrans (Lanjut ke sequence UC-19)
+deactivate Midtrans
+@enduml

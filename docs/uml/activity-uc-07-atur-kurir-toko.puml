@@ -1,0 +1,32 @@
+@startuml
+title Activity Diagram UC-07: Atur Jasa Kurir Aktif Toko
+
+|Pemilik Toko UMKM (Seller)|
+start
+:Buka menu "Pengaturan Jasa Pengiriman Toko";
+
+|Sistem TokoKita|
+:Verifikasi otorisasi StorePolicy;
+|Database MySQL|
+:Ambil daftar master kurir aktif (tabel couriers)\n& konfigurasi kurir toko (tabel store_couriers);
+|Sistem TokoKita|
+:Tampilkan daftar kurir beserta status aktif/nonaktif saat ini;
+
+|Pemilik Toko UMKM (Seller)|
+:Centang / hapus centang jasa kurir yang ingin didukung toko\n(mis. JNE, J&T, SiCepat, Kurir Lokal Toko);
+:Klik "Simpan Pengaturan Kurir";
+
+|Sistem TokoKita|
+:Validasi minimal 1 kurir aktif dipilih oleh toko;
+if (Minimal 1 kurir aktif?) then (Tidak)
+    :Tampilkan peringatan "Toko wajib mengaktifkan minimal satu jasa pengiriman";
+    stop
+else (Ya)
+    :Validasi setiap courier_id ada & aktif pada master couriers;
+    |Database MySQL|
+    :DB::transaction(): sinkronisasi tabel store_couriers\nuntuk store_id terkait;
+    |Sistem TokoKita|
+    :Tampilkan notifikasi "Pengaturan jasa kurir toko berhasil disimpan";
+endif
+stop
+@enduml

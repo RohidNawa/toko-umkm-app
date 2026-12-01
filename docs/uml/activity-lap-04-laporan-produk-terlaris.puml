@@ -1,0 +1,36 @@
+@startuml
+title Activity Diagram LAP-04: Laporan Peringkat & Performa Produk Terlaris
+
+|Pemilik Toko UMKM (Seller)|
+start
+:Buka menu "Laporan -> Produk Terlaris & Performa Katalog";
+:Pilih filter (Rentang Tanggal, Kategori Produk, Urutkan berdasarkan Qty / Omzet);
+:Klik "Tampilkan";
+
+|Sistem TokoKita (ReportService)|
+:Verifikasi role:seller & validasi filter tanggal;
+if (Filter valid?) then (Tidak)
+    :Tampilkan pesan error filter;
+    stop
+endif
+
+|Database MySQL|
+:Query order_items JOIN orders (status = 'completed') JOIN products & product_variants\nfilter by store_id & rentang tanggal;\nAgregasi per produk/varian: total_qty_terjual, total_omzet, views_count, avg_rating;
+:Urutkan berdasarkan kriteria pilihan (Qty DESC atau Omzet DESC);
+
+|Sistem TokoKita (ReportService)|
+if (Ada data penjualan produk?) then (Tidak)
+    :Tampilkan informasi belum ada produk terjual pada periode tersebut;
+else (Ya)
+    :Hitung persentase kontribusi omzet tiap produk terhadap total omzet toko;
+    :Siapkan dataset Top 10 Produk untuk Grafik Horizontal Bar (Chart.js);
+    :Render Grafik Horizontal Bar Top 10 + Tabel Peringkat Lengkap;
+endif
+
+|Pemilik Toko UMKM (Seller)|
+if (Ingin ekspor?) then (Ya)
+    :Klik "Ekspor PDF" atau "Ekspor Excel" -> Lanjut ke UC-38;
+else (Tidak)
+endif
+stop
+@enduml

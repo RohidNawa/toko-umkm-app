@@ -1,0 +1,50 @@
+@startuml
+title Sequence Diagram UC-38: Ekspor Laporan ke Cetak/PDF & Excel (.xlsx)
+
+autonumber
+actor "Pemilik Toko / Admin" as ActorUser
+boundary "Report View\n(Blade)" as View
+control "ReportController" as Ctrl
+control "ReportFilterRequest\n& Policy" as Guard
+control "ReportService" as Svc
+participant "DomPDF /\nMaatwebsite Excel" as Exporter
+database "MySQL" as DB
+
+ActorUser -> Ctrl : GET /reports/{type}/export?format=pdf|xlsx&start_date=&end_date=...
+activate Ctrl
+Ctrl -> Guard : Cek role (seller hanya store_id miliknya; admin lintas toko) & validasi filter
+activate Guard
+
+alt Parameter filter tidak valid (mis. start_date > end_date)
+    Guard --> Ctrl : ValidationException
+    Ctrl --> View : redirect()->back()->withErrors('Rentang tanggal tidak valid')
+    View --> ActorUser : Tampilkan pesan error rentang tanggal
+else Parameter filter valid
+    Guard --> Ctrl : validated filter & scope
+    deactivate Guard
+    Ctrl -> Svc : getReportDataForExport($type, $filters, $scope)
+    activate Svc
+    Svc -> DB : Eksekusi query agregasi/detail tanpa pagination sesuai filter aktif
+    DB --> Svc : $collectionData
+    Svc -> Svc : Hitung baris rekapitulasi Grand Total / Summary
+    Svc --> Ctrl : $reportPayload (rows, summary, metadata)
+    deactivate Svc
+
+    alt Format ekspor == 'pdf' (Cetak / PDF - DomPDF)
+        Ctrl -> Ctrl : Siapkan metadata kop laporan (Identitas Toko / Kop TokoKita), periode, & waktu cetak
+        Ctrl -> Exporter : Pdf::loadView('pdf.reports.' . $type, $reportPayload)
+        activate Exporter
+        Exporter --> Ctrl : Stream/Download "Laporan-{Nama}-{Tanggal}.pdf"
+        deactivate Exporter
+    else Format ekspor == 'xlsx' (Excel - Maatwebsite Excel)
+        Ctrl -> Exporter : Excel::download(new GenericReportExport($reportPayload), "Laporan-{Nama}.xlsx")
+        activate Exporter
+        Note over Exporter : Mapping WithHeadings, ColumnFormatting (Rp/Tanggal), & baris Grand Total di akhir sheet
+        Exporter --> Ctrl : Stream/Download file .xlsx
+        deactivate Exporter
+    end
+
+    Ctrl --> ActorUser : Unduh / cetak berkas laporan hasil ekspor
+end
+deactivate Ctrl
+@enduml

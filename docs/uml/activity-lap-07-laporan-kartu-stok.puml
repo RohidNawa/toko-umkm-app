@@ -1,0 +1,33 @@
+@startuml
+title Activity Diagram LAP-07: Laporan Riwayat Pergerakan Stok (Kartu Stok)
+
+|Pemilik Toko UMKM (Seller)|
+start
+:Buka menu "Laporan -> Kartu Stok (Pergerakan Stok)";
+:Pilih filter (Rentang Tanggal, Produk/Varian tertentu,\nJenis Mutasi: Initial / Restock / Penjualan / Batal-Refund / Adjustment);
+:Klik "Tampilkan Kartu Stok";
+
+|Sistem TokoKita (ReportService)|
+:Verifikasi role:seller & validasi parameter filter;
+if (Filter tanggal valid?) then (Tidak)
+    :Tampilkan pesan error rentang tanggal;
+    stop
+endif
+
+|Database MySQL|
+:Query stock_movements JOIN product_variants JOIN products\nfilter by store_id, rentang tanggal, product_id, & movement_type\nurutan kronologis terbaru/terlama (pagination);
+
+|Sistem TokoKita (ReportService)|
+if (Riwayat mutasi ditemukan?) then (Ya)
+    :Tampilkan tabel kartu stok (waktu, SKU/produk/varian, jenis mutasi,\nperubahan +/-, stok awal, stok akhir, kode referensi pesanan, keterangan);
+else (Tidak)
+    :Tampilkan status kosong ("Belum ada mutasi stok sesuai filter");
+endif
+
+|Pemilik Toko UMKM (Seller)|
+if (Ingin ekspor?) then (Ya)
+    :Klik "Ekspor PDF" atau "Ekspor Excel" -> Lanjut ke UC-38;
+else (Tidak)
+endif
+stop
+@enduml

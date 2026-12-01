@@ -1,0 +1,79 @@
+@startuml
+title Sequence Diagram UC-10: Kelola Produk, Multi-Foto & Ambang Stok Minimum
+
+autonumber
+actor "Pemilik Toko (Seller)" as Seller
+boundary "Seller Product\nView (Blade)" as View
+control "Seller\\Product\nController" as Ctrl
+control "ProductRequest &\nProductPolicy" as Guard
+control "Laravel Storage" as Storage
+entity "Product, Image,\nVariant & StockMov" as Model
+database "MySQL" as DB
+
+Seller -> Ctrl : GET /seller/products
+activate Ctrl
+Ctrl -> Guard : Middleware role:seller & StorePolicy
+Ctrl -> Model : Product::where('store_id', $store->id)->with('thumbnail')->paginate(15)
+Model -> DB : SELECT * FROM products WHERE store_id = ? AND deleted_at IS NULL
+DB --> Model : $products
+Ctrl --> View : view('seller.products.index', compact('products'))
+deactivate Ctrl
+View --> Seller : Tampilkan daftar produk beserta badge stok & status
+
+alt Operasi CRUD: Tambah Produk Baru
+    Seller -> Ctrl : POST /seller/products (data produk + 1..5 foto + thumbnail_index)
+    activate Ctrl
+    Ctrl -> Guard : ProductRequest::validate(SKU unique per toko, images max:5 MIME/2MB)
+    activate Guard
+    alt Validasi gagal
+        Guard --> Ctrl : ValidationException
+        Ctrl --> View : redirect()->back()->withErrors()
+        View --> Seller : Tampilkan pesan error validasi
+    else Validasi lolos
+        Guard --> Ctrl : validated data
+        deactivate Guard
+        Ctrl -> DB : DB::beginTransaction()
+        Ctrl -> Model : Product::create($productData)
+        Model -> DB : INSERT INTO products (...)
+        Ctrl -> Storage : Simpan 1..5 foto ke storage/app/public/products
+        Storage --> Ctrl : array $paths
+        Ctrl -> Model : ProductImage::insert($imagesData dengan is_thumbnail)
+        Model -> DB : INSERT INTO product_images (...)
+        opt Produk tidak memakai varian tambahan
+            Ctrl -> Model : Buat varian default di product_variants\n& StockMovement::create(type='initial', qty=stok_awal)
+            Model -> DB : INSERT INTO product_variants & stock_movements
+        end
+        Ctrl -> DB : DB::commit()
+        Ctrl --> View : redirect('/seller/products')->with('success', 'Produk ditambahkan')
+        View --> Seller : Tampilkan notifikasi sukses
+    end
+    deactivate Ctrl
+
+else Operasi CRUD: Edit / Arsipkan Produk
+    Seller -> Ctrl : PUT /seller/products/{id}
+    activate Ctrl
+    Ctrl -> Guard : authorize('update', $product) & validate()
+    alt Otorisasi & input valid
+        Ctrl -> DB : DB::transaction()
+        Ctrl -> Model : $product->update($data) & sinkronisasi product_images
+        Model -> DB : UPDATE products & product_images
+        Ctrl --> View : redirect()->back()->with('success', 'Perubahan disimpan')
+        View --> Seller : Tampilkan notifikasi perubahan tersimpan
+    else Otorisasi atau input gagal
+        Ctrl --> View : 403 Forbidden / ValidationErrors
+        View --> Seller : Tampilkan pesan error
+    end
+    deactivate Ctrl
+
+else Operasi CRUD: Hapus Produk (Soft Delete)
+    Seller -> Ctrl : DELETE /seller/products/{id}
+    activate Ctrl
+    Ctrl -> Guard : authorize('delete', $product)
+    Ctrl -> DB : Cek tidak ada order_items pada order aktif tertunda
+    Ctrl -> Model : $product->delete() [SoftDeletes]
+    Model -> DB : UPDATE products SET deleted_at = NOW() WHERE id = ?
+    Ctrl --> View : redirect()->back()->with('success', 'Produk dihapus')
+    deactivate Ctrl
+    View --> Seller : Tampilkan notifikasi produk dihapus
+end
+@enduml

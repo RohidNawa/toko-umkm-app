@@ -1,0 +1,52 @@
+@startuml
+title Sequence Diagram LAP-03: Laporan Rincian Transaksi Pesanan
+
+autonumber
+actor "Pemilik Toko (Seller)" as Seller
+boundary "Order Report\nView (Blade)" as View
+control "Seller\\ReportController" as Ctrl
+control "ReportFilterRequest" as Req
+control "ReportService" as Svc
+entity "Order, User &\nShipment" as Model
+database "MySQL" as DB
+
+Seller -> Ctrl : GET /seller/reports/transactions?start_date=&end_date=&status=&courier_id=&q=
+activate Ctrl
+Ctrl -> Req : Middleware role:seller & validasi parameter filter
+activate Req
+
+alt Filter tanggal tidak valid
+    Req --> Ctrl : ValidationException
+    Ctrl --> View : redirect()->back()->withErrors()
+    View --> Seller : Tampilkan pesan error validasi filter
+else Filter tanggal valid
+    Req --> Ctrl : validated filters
+    deactivate Req
+    Ctrl -> Svc : getTransactionDetailsReport($store->id, $filters)
+    activate Svc
+    Svc -> Model : Order::whereStore($store->id)->with(['user', 'shipment'])->applyFilters($filters)->paginate(20)
+    Model -> DB : SELECT orders.*, users.name, shipments.* WHERE store_id=? ... LIMIT 20
+    DB --> Model : $orders
+    Svc -> Model : Hitung ringkasan total periode terfilter (Subtotal, Ongkir, Biaya Admin, Neto)
+    Model -> DB : SELECT SUM(subtotal), SUM(shipping_cost), SUM(platform_fee), SUM(net_amount)
+    DB --> Model : $summary
+    Svc --> Ctrl : $orders, $summary
+    deactivate Svc
+
+    alt Data transaksi ditemukan
+        Ctrl --> View : view('seller.reports.transactions', compact('orders', 'summary'))
+        View --> Seller : Render tabel rincian per nomor invoice & kartu total
+    else Data transaksi kosong
+        Ctrl --> View : view('seller.reports.transactions', empty=true)
+        View --> Seller : Tampilkan pesan "Tidak ada transaksi sesuai kriteria filter"
+    end
+end
+deactivate Ctrl
+
+alt Aksi lanjutan: Ekspor PDF / Excel
+    Seller -> View : Klik "Ekspor PDF" / "Ekspor Excel" (Lanjut ke sequence UC-38)
+else Aksi lanjutan: Klik Nomor Invoice
+    Seller -> View : Buka detail pesanan terkait (UC-28 / UC-29)
+else Selesai
+end
+@enduml

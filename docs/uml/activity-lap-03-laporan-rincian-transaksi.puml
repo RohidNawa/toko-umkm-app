@@ -1,0 +1,36 @@
+@startuml
+title Activity Diagram LAP-03: Laporan Rincian Transaksi Pesanan
+
+|Pemilik Toko UMKM (Seller)|
+start
+:Buka menu "Laporan -> Rincian Transaksi Pesanan";
+:Atur filter (Rentang Tanggal, Status Pesanan, Jasa Kurir, Kata Kunci Invoice);
+:Klik "Terapkan Filter";
+
+|Sistem TokoKita (ReportService)|
+:Verifikasi role:seller & validasi parameter filter;
+if (Filter tanggal valid?) then (Tidak)
+    :Tampilkan pesan error validasi filter;
+    stop
+endif
+
+|Database MySQL|
+:Query tabel orders JOIN users (pembeli) & shipments (kurir & resi)\nfilter by store_id, tanggal, status, & courier_id (pagination);
+:Hitung ringkasan total (Total Subtotal, Ongkir, Biaya Admin, Pendapatan Bersih)\npada periode terfilter;
+
+|Sistem TokoKita (ReportService)|
+if (Data ditemukan?) then (Ya)
+    :Render tabel rincian per nomor invoice (tanggal, invoice, pembeli,\nkurir/resi, status, subtotal, ongkir, biaya admin, pendapatan bersih);
+else (Tidak)
+    :Tampilkan pesan "Tidak ada transaksi sesuai kriteria filter";
+endif
+
+|Pemilik Toko UMKM (Seller)|
+if (Pilih aksi lanjutan?) then (Ekspor PDF / Excel)
+    :Klik "Ekspor PDF" atau "Ekspor Excel" -> Lanjut ke UC-38;
+elseif (Klik Nomor Invoice) then
+    :Buka detail pesanan terkait (UC-28 / UC-29);
+else (Selesai)
+endif
+stop
+@enduml

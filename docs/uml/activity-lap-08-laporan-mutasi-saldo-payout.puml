@@ -1,0 +1,38 @@
+@startuml
+title Activity Diagram LAP-08: Laporan Mutasi Saldo & Pencairan Dana Toko
+
+|Pemilik Toko UMKM (Seller)|
+start
+:Buka menu "Laporan -> Mutasi Saldo & Pencairan Dana";
+:Pilih filter (Rentang Tanggal & Tipe Mutasi: Semua / Penjualan Masuk /\nBiaya Platform / Penarikan Dana / Refund);
+:Klik "Tampilkan Laporan";
+
+|Sistem TokoKita (ReportService)|
+:Verifikasi role:seller & validasi parameter tanggal;
+if (Filter valid?) then (Tidak)
+    :Tampilkan pesan error tanggal;
+    stop
+endif
+
+|Database MySQL|
+fork
+    :Ambil ringkasan saldo toko saat ini (pending_balance & available_balance);
+fork again
+    :Query store_balance_ledgers filter by store_id, tanggal, & tipe mutasi;
+fork again
+    :Query riwayat pengajuan withdrawals beserta status & nomor referensi transfer;
+fork again
+    :Agregasi bulanan/harian Dana Masuk Bersih vs Dana Ditarik (Payout);
+end fork
+
+|Sistem TokoKita (ReportService)|
+:Siapkan JSON untuk Grafik Batang Arus Dana Masuk vs Ditarik (Chart.js);
+:Render kartu saldo, Grafik Arus Dana, Tabel Buku Besar Mutasi Saldo\n(kredit/debit & saldo berjalan), serta Tabel Riwayat Pengajuan Payout;
+
+|Pemilik Toko UMKM (Seller)|
+if (Ingin ekspor?) then (Ya)
+    :Klik "Ekspor PDF" atau "Ekspor Excel" -> Lanjut ke UC-38;
+else (Tidak)
+endif
+stop
+@enduml

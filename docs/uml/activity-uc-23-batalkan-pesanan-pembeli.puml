@@ -1,0 +1,35 @@
+@startuml
+title Activity Diagram UC-23: Batalkan Pesanan (Sebelum Bayar)
+
+|Pembeli (Customer)|
+start
+:Pada halaman Detail Pesanan berstatus 'pending_payment',\nklik tombol "Batalkan Pesanan";
+:Pilih atau tulis alasan pembatalan & klik "Konfirmasi Batal";
+
+|Sistem TokoKita|
+:Verifikasi OrderPolicy (pemilik pesanan) & validasi alasan pembatalan;
+|Database MySQL|
+:Mulai DB::transaction();
+:Kunci record order dengan lockForUpdate();
+if (Status order masih 'pending_payment'?) then (Tidak)
+    :Rollback transaksi;
+    |Sistem TokoKita|
+    :Tampilkan error "Pesanan sudah dibayar atau diproses, tidak dapat dibatalkan langsung";
+    stop
+else (Ya)
+    :Update order.status = 'cancelled', cancellation_reason, cancelled_by = 'buyer';
+    :Catat order_status_histories;
+    repeat :Untuk tiap item pada order_items;
+        :Kunci baris product_variants & kembalikan stok (+qty);
+        :Insert log 'order_cancelled' pada stock_movements;
+    repeat while (Masih ada item?) is (Ya)
+    ->Tidak;
+    if (Semua order dalam payment_group yang sama sudah batal?) then (Ya)
+        :Update payment_groups.status = 'cancelled' & payments.status = 'cancelled';
+    endif
+    :Commit transaksi;
+    |Sistem TokoKita|
+    :Tampilkan notifikasi "Pesanan berhasil dibatalkan dan stok dikembalikan";
+endif
+stop
+@enduml

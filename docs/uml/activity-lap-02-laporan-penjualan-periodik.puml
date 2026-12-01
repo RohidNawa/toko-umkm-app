@@ -1,0 +1,35 @@
+@startuml
+title Activity Diagram LAP-02: Laporan Penjualan & Pendapatan Periodik
+
+|Pemilik Toko UMKM (Seller)|
+start
+:Buka menu "Laporan -> Penjualan & Pendapatan Periodik";
+:Tentukan filter (Rentang Tanggal Awal–Akhir & Pengelompokan: Harian / Bulanan);
+:Klik "Tampilkan Laporan";
+
+|Sistem TokoKita (ReportService)|
+:Verifikasi role:seller & validasi parameter tanggal (start_date <= end_date);
+if (Filter tanggal valid?) then (Tidak)
+    :Tampilkan pesan error rentang tanggal tidak valid;
+    stop
+endif
+
+|Database MySQL|
+:Query orders berstatus 'completed' milik store_id terkait dalam rentang tanggal;\nGroup By tanggal/bulan untuk menghitung:\n- Jumlah pesanan selesai & total item terjual\n- Omzet kotor (SUM subtotal)\n- Total diskon produk & potongan biaya platform\n- Pendapatan bersih toko;
+
+|Sistem TokoKita (ReportService)|
+if (Terdapat data transaksi?) then (Tidak)
+    :Tampilkan status kosong ("Tidak ada penjualan pada periode ini");
+else (Ya)
+    :Hitung baris Grand Total seluruh periode;
+    :Siapkan JSON untuk Grafik Batang/Garis Omzet vs Pendapatan Bersih (Chart.js);
+    :Tampilkan Grafik Tren + Tabel Rekapitulasi Periodik;
+endif
+
+|Pemilik Toko UMKM (Seller)|
+if (Ingin mengekspor laporan?) then (Ya)
+    :Klik "Ekspor PDF" atau "Ekspor Excel" -> Lanjut ke UC-38;
+else (Tidak)
+endif
+stop
+@enduml

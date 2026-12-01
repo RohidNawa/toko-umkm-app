@@ -1,0 +1,67 @@
+@startuml
+title Sequence Diagram UC-31: Balas Ulasan & Tanggapi Komplain
+
+autonumber
+actor "Pemilik Toko (Seller)" as Seller
+boundary "Review / Complaint\nView (Blade)" as View
+control "Seller\\Interaction\nController" as Ctrl
+control "ReviewPolicy /\nComplaintPolicy" as Policy
+control "Laravel Storage" as Storage
+entity "Review, Complaint &\nComplaintMessage" as Model
+control "Notification Service" as Notif
+database "MySQL" as DB
+
+alt Modul Interaksi: Balas Ulasan Pembeli
+    Seller -> Ctrl : GET /seller/reviews
+    activate Ctrl
+    Ctrl -> Model : Review::where('store_id', $store->id)->with(['product', 'user'])->latest()->paginate(15)
+    Model -> DB : SELECT * FROM reviews WHERE store_id = ?
+    Ctrl --> View : view('seller.reviews.index', compact('reviews'))
+    deactivate Ctrl
+    View --> Seller : Tampilkan daftar ulasan pembeli
+
+    Seller -> Ctrl : POST /seller/reviews/{review}/reply (seller_reply)
+    activate Ctrl
+    Ctrl -> Policy : authorize('reply', $review) [milik toko & seller_reply IS NULL]
+    Ctrl -> Ctrl : validate(['seller_reply' => 'required|string|max:1000'])
+
+    alt Valid & belum pernah dibalas
+        Ctrl -> Model : $review->update(['seller_reply' => $reply, 'seller_replied_at' => now()])
+        Model -> DB : UPDATE reviews SET seller_reply=?, seller_replied_at=NOW()
+        Ctrl -> Notif : Kirim notifikasi balasan ulasan ke Pembeli
+        Ctrl --> View : redirect()->back()->with('success', 'Balasan ulasan terkirim')
+        View --> Seller : Tampilkan balasan resmi di bawah ulasan
+    else Kosong atau sudah pernah dibalas
+        Ctrl --> View : redirect()->back()->withErrors('Ulasan tidak valid atau sudah dibalas')
+        View --> Seller : Tampilkan error
+    end
+    deactivate Ctrl
+
+else Modul Interaksi: Tanggapi Komplain Pesanan
+    Seller -> Ctrl : GET /seller/complaints/{complaint}
+    activate Ctrl
+    Ctrl -> Policy : authorize('respond', $complaint)
+    Ctrl -> Model : $complaint->load(['order.items', 'messages'])
+    Model -> DB : SELECT complaints.*, complaint_messages.*
+    Ctrl --> View : view('seller.complaints.show', compact('complaint'))
+    deactivate Ctrl
+    View --> Seller : Tampilkan detail komplain, foto bukti pembeli, & riwayat pesan
+
+    Seller -> Ctrl : POST /seller/complaints/{complaint}/respond (response_type, message, attachment)
+    activate Ctrl
+    Ctrl -> Ctrl : validate(message, attachment image max:2MB)
+    opt Ada foto bukti packing diunggah
+        Ctrl -> Storage : store('public/complaints/seller')
+    end
+    Ctrl -> DB : DB::beginTransaction()
+    Ctrl -> Model : ComplaintMessage::create(complaint_id, user_id=seller, message, attachment)
+    Model -> DB : INSERT INTO complaint_messages (...)
+    Ctrl -> Model : $complaint->update(['status' => 'responded_by_seller'])
+    Model -> DB : UPDATE complaints SET status='responded_by_seller'
+    Ctrl -> DB : DB::commit()
+    Ctrl -> Notif : Kirim notifikasi tanggapan ke Pembeli & Admin (UC-37)
+    Ctrl --> View : redirect()->back()->with('success', 'Tanggapan komplain terkirim')
+    deactivate Ctrl
+    View --> Seller : Tampilkan notifikasi tanggapan berhasil dikirim
+end
+@enduml

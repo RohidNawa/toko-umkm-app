@@ -1,0 +1,82 @@
+@startuml
+title Sequence Diagram UC-34: Kelola Pengguna & Moderasi Produk/Ulasan
+
+autonumber
+actor "Administrator (Admin)" as Admin
+boundary "Admin Moderation\nView (Blade)" as View
+control "Admin\\Moderation\nController" as Ctrl
+control "RoleMiddleware\n(role:admin)" as Guard
+entity "User, Product,\nReview & Store" as Model
+control "Notification Service" as Notif
+database "MySQL" as DB
+
+Admin -> Ctrl : Buka menu Pengawasan Pengguna & Konten
+activate Ctrl
+Ctrl -> Guard : Cek role == 'admin'
+deactivate Ctrl
+
+alt Area Pengelolaan: Kelola Pengguna
+    Admin -> Ctrl : GET /admin/users?q=&role=
+    activate Ctrl
+    Ctrl -> Model : User::search($q)->filterRole($role)->paginate(20)
+    Model -> DB : SELECT * FROM users LIMIT 20
+    Ctrl --> View : view('admin.users.index', compact('users'))
+    deactivate Ctrl
+    View --> Admin : Tampilkan tabel pengguna
+
+    Admin -> Ctrl : PATCH /admin/users/{user}/toggle-active
+    activate Ctrl
+    alt Target user adalah akun Admin yang sedang login
+        Ctrl --> View : redirect()->back()->withErrors('Tidak dapat menonaktifkan akun sendiri')
+        View --> Admin : Tolak aksi pemblokiran diri sendiri
+    else Target user adalah akun lain
+        Ctrl -> Model : $user->update(['is_active' => !$user->is_active])
+        Model -> DB : UPDATE users SET is_active=? WHERE id=?
+        opt Jika diblokir (is_active == false)
+            Ctrl -> DB : DELETE FROM sessions WHERE user_id = ? (Invalidasi sesi aktif)
+        end
+        Ctrl --> View : redirect()->back()->with('success', 'Status pengguna diperbarui')
+        View --> Admin : Tampilkan notifikasi status pengguna diperbarui
+    end
+    deactivate Ctrl
+
+else Area Pengelolaan: Moderasi Produk
+    Admin -> Ctrl : GET /admin/products
+    activate Ctrl
+    Ctrl -> Model : Product::with('store')->paginate(20)
+    Model -> DB : SELECT products.*, stores.name
+    Ctrl --> View : view('admin.products.index', compact('products'))
+    deactivate Ctrl
+    View --> Admin : Tampilkan daftar produk lintas toko
+
+    Admin -> Ctrl : POST /admin/products/{product}/takedown (moderation_note)
+    activate Ctrl
+    Ctrl -> Model : $product->update(['status' => 'archived_by_admin', 'moderation_note' => $note])
+    Model -> DB : UPDATE products SET status='archived_by_admin', moderation_note=?
+    Ctrl -> Notif : Kirim notifikasi peringatan pelanggaran ke Pemilik Toko
+    Ctrl --> View : redirect()->back()->with('success', 'Produk dinonaktifkan')
+    deactivate Ctrl
+    View --> Admin : Tampilkan status produk ditakedown
+
+else Area Pengelolaan: Moderasi Ulasan
+    Admin -> Ctrl : GET /admin/reviews
+    activate Ctrl
+    Ctrl -> Model : Review::with(['user', 'product', 'store'])->latest()->paginate(20)
+    Model -> DB : SELECT * FROM reviews
+    Ctrl --> View : view('admin.reviews.index', compact('reviews'))
+    deactivate Ctrl
+    View --> Admin : Tampilkan daftar ulasan
+
+    Admin -> Ctrl : PATCH /admin/reviews/{review}/hide
+    activate Ctrl
+    Ctrl -> DB : DB::beginTransaction()
+    Ctrl -> Model : $review->update(['is_visible' => false])
+    Model -> DB : UPDATE reviews SET is_visible=0 WHERE id=?
+    Ctrl -> Model : Hitung ulang avg_rating Product & Store dari ulasan yang visible
+    Model -> DB : UPDATE products, stores SET avg_rating=?
+    Ctrl -> DB : DB::commit()
+    Ctrl --> View : redirect()->back()->with('success', 'Ulasan disembunyikan')
+    deactivate Ctrl
+    View --> Admin : Tampilkan notifikasi ulasan berhasil dimoderasi
+end
+@enduml

@@ -1,0 +1,34 @@
+@startuml
+title Activity Diagram LAP-12: Laporan Realisasi Pencairan Dana (Payout) Platform
+
+|Administrator Platform (Admin)|
+start
+:Buka menu "Laporan Platform -> Realisasi Pencairan Dana (Payout)";
+:Atur filter (Rentang Tanggal Pengajuan/Proses, Status Payout: Semua/Pending/Completed/Rejected, Toko);
+:Klik "Tampilkan Laporan";
+
+|Sistem TokoKita (ReportService)|
+:Verifikasi Middleware role:admin & validasi parameter filter;
+if (Filter valid?) then (Tidak)
+    :Tampilkan pesan error filter tanggal;
+    stop
+endif
+
+|Database MySQL|
+:Query withdrawals JOIN stores JOIN users AS admin_processor\nfilter by tanggal, status, & store_id;
+:Hitung ringkasan agregat platform:\n- Total nominal menunggu proses (pending)\n- Total dana berhasil dicairkan (completed)\n- Total pengajuan ditolak (rejected);
+
+|Sistem TokoKita (ReportService)|
+if (Riwayat pencairan ditemukan?) then (Ya)
+    :Tampilkan kartu ringkasan arus payout\n& tabel rinci (tanggal ajukan, nama toko, bank & rekening, nominal,\nstatus, tanggal proses, admin pemroses, nomor referensi transfer);
+else (Tidak)
+    :Tampilkan status kosong sesuai filter;
+endif
+
+|Administrator Platform (Admin)|
+if (Ingin ekspor?) then (Ya)
+    :Klik "Ekspor PDF" atau "Ekspor Excel" -> Lanjut ke UC-38;
+else (Tidak)
+endif
+stop
+@enduml

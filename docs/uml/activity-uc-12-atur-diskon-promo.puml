@@ -1,0 +1,41 @@
+@startuml
+title Activity Diagram UC-12: Atur Diskon / Promo Berbasis Periode Tanggal
+
+|Pemilik Toko UMKM (Seller)|
+start
+:Buka halaman Edit Produk & pilih bagian "Diskon / Promo Produk";
+
+|Sistem TokoKita|
+:Verifikasi ProductPolicy (produk milik toko sendiri);
+|Database MySQL|
+:Ambil harga normal produk & konfigurasi promo saat ini;
+|Sistem TokoKita|
+:Tampilkan formulir pengaturan promo (Tipe Diskon, Nilai, Tanggal Mulai & Selesai);
+
+|Pemilik Toko UMKM (Seller)|
+if (Pilih tindakan promo?) then (Aktifkan / Ubah Promo)
+    :Pilih tipe diskon (Nominal Harga Promo atau Persentase %);
+    :Masukkan nilai diskon serta rentang tanggal\n(promo_start_at & promo_end_at);
+    :Klik "Simpan Pengaturan Promo";
+    |Sistem TokoKita|
+    :Validasi nilai diskon (0 < harga_promo < harga_normal)\ndan validasi tanggal (promo_end_at > promo_start_at);
+    if (Validasi lolos?) then (Tidak)
+        :Tampilkan pesan error ("Harga promo harus lebih rendah dari harga normal\ndan tanggal akhir harus setelah tanggal mulai");
+        stop
+    else (Ya)
+        |Database MySQL|
+        :Update kolom promo_type, promo_value, promo_price,\npromo_start_at, promo_end_at pada tabel products;
+        |Sistem TokoKita|
+        :Evaluasi status aktif promo berdasarkan waktu server saat ini;
+        :Tampilkan notifikasi "Pengaturan promo produk berhasil disimpan";
+    endif
+else (Nonaktifkan / Hapus Promo)
+    :Klik tombol "Hapus / Matikan Promo";
+    |Sistem TokoKita|
+    |Database MySQL|
+    :Reset kolom promo_price, promo_start_at, promo_end_at menjadi NULL;
+    |Sistem TokoKita|
+    :Kembalikan tampilan harga etalase ke harga normal\n& tampilkan notifikasi promo dinonaktifkan;
+endif
+stop
+@enduml

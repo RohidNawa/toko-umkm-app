@@ -1,0 +1,42 @@
+@startuml
+title Sequence Diagram UC-27: Unduh Faktur (Invoice PDF)
+
+autonumber
+actor "Pembeli / Pemilik Toko" as ActorUser
+boundary "Order Detail\nView (Blade)" as View
+control "InvoiceController" as Ctrl
+control "OrderPolicy" as Policy
+entity "Order\n(Eloquent Model)" as Order
+participant "DomPDF\n(barryvdh/laravel-dompdf)" as Pdf
+database "MySQL" as DB
+
+ActorUser -> Ctrl : GET /orders/{order}/invoice/download
+activate Ctrl
+Ctrl -> Policy : authorize('view', $order) [pembeli pemilik, seller toko, atau admin]
+activate Policy
+
+alt Tidak berhak mengakses pesanan
+    Policy --> Ctrl : AuthorizationException
+    Ctrl --> View : abort(403)
+    View --> ActorUser : Tampilkan HTTP 403 Forbidden
+else Otorisasi valid
+    Policy --> Ctrl : authorized
+    deactivate Policy
+    Ctrl -> Order : $order->load(['items', 'store', 'paymentGroup.payment', 'shipment', 'user'])
+    Order -> DB : SELECT orders.*, order_items.*, stores.*, payments.*, shipments.*
+    DB --> Order : data lengkap snapshot transaksi
+
+    alt Status order 'pending_payment' atau 'cancelled'
+        Ctrl -> Ctrl : Set label status tagihan = 'BELUM LUNAS' / 'DIBATALKAN'
+    else Status order sudah dibayar
+        Ctrl -> Ctrl : Set label status tagihan = 'LUNAS'
+    end
+
+    Ctrl -> Pdf : Pdf::loadView('pdf.invoice', compact('order', 'paymentLabel'))
+    activate Pdf
+    Pdf --> Ctrl : stream / download PDF "Invoice-{order_number}.pdf"
+    deactivate Pdf
+    Ctrl --> ActorUser : Unduh atau tampilkan berkas Faktur PDF
+end
+deactivate Ctrl
+@enduml

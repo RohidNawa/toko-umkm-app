@@ -1,0 +1,47 @@
+@startuml
+title Activity Diagram UC-31: Balas Ulasan & Tanggapi Komplain
+
+|Pemilik Toko UMKM (Seller)|
+start
+if (Pilih modul interaksi?) then (Balas Ulasan Pembeli)
+    :Buka menu "Ulasan Produk Toko";
+    |Sistem TokoKita|
+    |Database MySQL|
+    :Ambil daftar reviews untuk store_id terkait (filter belum dibalas / semua);
+    |Sistem TokoKita|
+    :Tampilkan daftar ulasan beserta rating & foto pembeli;
+    |Pemilik Toko UMKM (Seller)|
+    :Pilih ulasan yang belum dibalas & klik "Balas Ulasan";
+    :Tulis balasan resmi & klik "Kirim Balasan";
+    |Sistem TokoKita|
+    :Verifikasi ReviewPolicy (ulasan milik toko & seller_reply masih NULL)\n& validasi isi teks balasan;
+    if (Valid?) then (Ya)
+        |Database MySQL|
+        :Update seller_reply & seller_replied_at pada tabel reviews;
+        :Kirim notifikasi ke Pembeli bahwa ulasannya dibalas penjual;
+        |Sistem TokoKita|
+        :Tampilkan balasan resmi di bawah ulasan pembeli;
+    else (Tidak)
+        :Tampilkan error (balasan kosong atau sudah pernah dibalas);
+    endif
+else (Tanggapi Komplain Pesanan)
+    :Buka menu "Daftar Komplain" & pilih komplain berstatus 'open';
+    |Sistem TokoKita|
+    :Verifikasi ComplaintPolicy (milik toko terkait);
+    |Database MySQL|
+    :Ambil detail komplain, foto bukti pembeli, & riwayat pesan komplain;
+    |Sistem TokoKita|
+    :Tampilkan halaman detail komplain;
+    |Pemilik Toko UMKM (Seller)|
+    :Pilih tanggapan penjual (Setujui Solusi/Refund atau Ajukan Banding dengan Penjelasan)\n+ unggah foto bukti packing (opsional);
+    :Klik "Kirim Tanggapan";
+    |Sistem TokoKita|
+    :Validasi input tanggapan & berkas bukti;
+    |Database MySQL|
+    :Simpan pesan tanggapan pada complaint_messages\n& update complaints.status = 'responded_by_seller';
+    :Kirim notifikasi ke Pembeli & Admin (untuk peninjauan lanjutan pada UC-37);
+    |Sistem TokoKita|
+    :Tampilkan notifikasi tanggapan komplain berhasil dikirim;
+endif
+stop
+@enduml

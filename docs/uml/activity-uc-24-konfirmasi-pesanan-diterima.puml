@@ -1,0 +1,31 @@
+@startuml
+title Activity Diagram UC-24: Konfirmasi Pesanan Diterima (Selesai)
+
+|Pembeli (Customer)|
+start
+:Terima paket fisik dari kurir & periksa kesesuaian barang;
+:Buka Detail Pesanan berstatus 'shipped' & klik "Pesanan Diterima / Selesai";
+:Konfirmasi pada dialog persetujuan bahwa barang diterima dengan baik;
+
+|Sistem TokoKita|
+:Verifikasi OrderPolicy (pemilik order);
+|Database MySQL|
+:Mulai DB::transaction();
+:Kunci baris order (lockForUpdate());
+if (Status order == 'shipped' dan tidak ada komplain aktif?) then (Tidak)
+    :Rollback transaksi;
+    |Sistem TokoKita|
+    :Tampilkan pesan "Status pesanan tidak valid untuk diselesaikan";
+    stop
+else (Ya)
+    :Update order.status = 'completed', completed_at = NOW();
+    :Insert entri ke order_status_histories;
+    :Update total_sold pada tabel products terkait;
+    :Panggil UC-20 (Rilis saldo dari pending_balance ke available_balance toko\nsetelah pemotongan biaya komisi platform);
+    :Commit transaksi;
+    |Sistem TokoKita|
+    :Kirim notifikasi ke Pemilik Toko bahwa pesanan selesai & dana telah masuk saldo;
+    :Tampilkan tombol ajakan "Beri Ulasan Produk" (UC-26);
+endif
+stop
+@enduml

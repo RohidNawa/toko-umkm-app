@@ -1,0 +1,77 @@
+@startuml
+title Sequence Diagram UC-06: Kelola Profil, Status Buka/Tutup & Rekening Toko
+
+autonumber
+actor "Pemilik Toko (Seller)" as Seller
+boundary "Seller Store\nSetting View" as View
+control "Seller\\Store\nController" as Ctrl
+control "RoleMiddleware &\nStorePolicy" as Policy
+control "Laravel Storage" as Storage
+entity "Store\n(Eloquent Model)" as Store
+database "MySQL" as DB
+
+Seller -> Ctrl : GET /seller/store/settings
+activate Ctrl
+Ctrl -> Policy : Middleware role:seller & authorize('manage', $store)
+activate Policy
+Policy -> Store : Ambil data toko berdasarkan auth()->user()->store
+Store -> DB : SELECT * FROM stores WHERE user_id = ?
+DB --> Store : $store
+
+alt Toko berstatus 'suspended'
+    Policy --> Ctrl : Mode baca saja / suspended
+    Ctrl --> View : view('seller.store.settings', readonly=true)
+    View --> Seller : Tampilkan peringatan "Toko ditangguhkan oleh Admin"
+else Toko berstatus 'approved'
+    Policy --> Ctrl : authorized
+    deactivate Policy
+    Ctrl --> View : view('seller.store.settings', compact('store'))
+    View --> Seller : Tampilkan formulir pengaturan toko
+end
+deactivate Ctrl
+
+alt Jenis Pembaruan: Profil & Jam Operasional
+    Seller -> Ctrl : PUT /seller/store/profile (nama, deskripsi, alamat, jam, logo, banner)
+    activate Ctrl
+    Ctrl -> Ctrl : validate(teks, logo/banner MIME & size)
+    alt Input valid
+        Ctrl -> Storage : Simpan logo/banner baru & hapus berkas lama
+        Ctrl -> Store : $store->update($profileData)
+        Store -> DB : UPDATE stores SET ... WHERE id = ?
+        Ctrl --> View : redirect()->back()->with('success', 'Profil toko diperbarui')
+        View --> Seller : Tampilkan notifikasi sukses
+    else Input tidak valid
+        Ctrl --> View : redirect()->back()->withErrors()
+        View --> Seller : Tampilkan pesan error validasi
+    end
+    deactivate Ctrl
+
+else Jenis Pembaruan: Toggle Status Buka / Tutup Sementara
+    Seller -> Ctrl : PATCH /seller/store/toggle-open
+    activate Ctrl
+    Ctrl -> Store : $store->update(['is_open' => !$store->is_open])
+    Store -> DB : UPDATE stores SET is_open = ? WHERE id = ?
+    alt is_open == false
+        Ctrl --> View : status='Toko Tutup Sementara (Checkout baru diblokir)'
+    else is_open == true
+        Ctrl --> View : status='Toko Buka Kembali'
+    end
+    deactivate Ctrl
+    View --> Seller : Tampilkan status toko terbaru
+
+else Jenis Pembaruan: Rekening Bank Payout
+    Seller -> Ctrl : PUT /seller/store/bank (bank_name, account_number, holder, current_password)
+    activate Ctrl
+    Ctrl -> Ctrl : Hash::check($current_password, auth()->user()->password) & validasi rekening
+    alt Sandi cocok & format valid
+        Ctrl -> Store : $store->update($bankData)
+        Store -> DB : UPDATE stores SET bank_name=?, account_number=?, ...
+        Ctrl --> View : redirect()->back()->with('success', 'Rekening pencairan diperbarui')
+        View --> Seller : Tampilkan notifikasi sukses
+    else Sandi salah atau input invalid
+        Ctrl --> View : redirect()->back()->withErrors('Verifikasi keamanan gagal')
+        View --> Seller : Tampilkan pesan error keamanan
+    end
+    deactivate Ctrl
+end
+@enduml

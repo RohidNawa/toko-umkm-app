@@ -1,0 +1,58 @@
+@startuml
+title Activity Diagram UC-11: Kelola Varian Produk (Ukuran/Warna, SKU, Harga)
+
+|Pemilik Toko UMKM (Seller)|
+start
+:Buka halaman Edit Produk & pilih tab "Varian Produk";
+
+|Sistem TokoKita|
+:Verifikasi ProductPolicy (kepemilikan produk);
+|Database MySQL|
+:Ambil daftar product_variants untuk product_id terkait;
+|Sistem TokoKita|
+:Tampilkan daftar varian aktif atau opsi aktifkan mode multi-varian;
+
+|Pemilik Toko UMKM (Seller)|
+if (Pilih aksi varian?) then (Tambah / Generate Varian)
+    :Definisikan atribut varian (mis. Ukuran: S/M/L, Warna: Merah/Hitam);
+    :Isi SKU unik, Harga Jual, Stok Awal, dan Berat per kombinasi varian;
+    :Klik "Simpan Varian";
+    |Sistem TokoKita|
+    :Validasi keunikan kombinasi atribut & SKU dalam produk/toko,\nharga > 0, dan stok >= 0;
+    if (Valid?) then (Tidak)
+        :Tampilkan error duplikasi SKU/kombinasi atau nilai tidak valid;
+        stop
+    else (Ya)
+        |Database MySQL|
+        :DB::transaction(): simpan record ke product_variants\n& catat stok awal ke stock_movements;
+        :Nonaktifkan varian default jika beralih ke mode multi-varian;
+        |Sistem TokoKita|
+        :Tampilkan notifikasi varian berhasil ditambahkan;
+    endif
+elseif (Ubah Harga / Status Varian) then
+    :Perbarui harga, SKU, atau status aktif salah satu varian;
+    |Sistem TokoKita|
+    :Validasi input & pastikan minimal 1 varian tetap aktif;
+    if (Valid?) then (Ya)
+        |Database MySQL|
+        :Update record pada tabel product_variants;
+        |Sistem TokoKita|
+        :Tampilkan notifikasi perubahan varian tersimpan;
+    else (Tidak)
+        :Tampilkan pesan error;
+    endif
+else (Nonaktifkan / Hapus Varian)
+    :Klik "Hapus" pada varian tertentu;
+    |Sistem TokoKita|
+    |Database MySQL|
+    :Cek jumlah varian aktif tersisa & transaksi tertunda;
+    if (Masih ada >= 1 varian lain?) then (Ya)
+        :Soft delete / nonaktifkan varian pada product_variants;
+        |Sistem TokoKita|
+        :Tampilkan notifikasi varian dinonaktifkan;
+    else (Tidak)
+        :Tolak penghapusan ("Produk harus memiliki minimal 1 varian aktif");
+    endif
+endif
+stop
+@enduml

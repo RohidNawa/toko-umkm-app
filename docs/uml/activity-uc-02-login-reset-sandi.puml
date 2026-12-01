@@ -1,0 +1,60 @@
+@startuml
+title Activity Diagram UC-02: Login & Reset Kata Sandi
+
+|Pengguna (Guest/Buyer/Seller/Admin)|
+start
+:Buka halaman Login TokoKita;
+if (Pilih alur?) then (Login Akun)
+    :Masukkan Email & Kata Sandi\n(+ opsi Ingat Saya);
+    :Klik "Masuk";
+    |Sistem TokoKita|
+    :Cek Rate Limiter (maks. 5 percobaan/menit);
+    if (Melebihi batas percobaan?) then (Ya)
+        :Tampilkan peringatan "Terlalu banyak percobaan,\ncoba lagi dalam beberapa detik";
+        stop
+    else (Tidak)
+        |Database MySQL|
+        :Cari user berdasarkan email;
+        |Sistem TokoKita|
+        if (User ditemukan, sandi cocok,\ndan status akun aktif?) then (Tidak)
+            :Catat kegagalan di Rate Limiter;
+            :Tampilkan error "Kredensial tidak valid atau akun diblokir";
+            stop
+        else (Ya)
+            :Regenerasi Session ID & hapus counter Rate Limiter;
+            if (Role pengguna?) then (admin)
+                :Arahkan ke Dashboard Admin;
+            elseif (seller) then
+                :Arahkan ke Dashboard Pemilik Toko;
+            else (customer)
+                :Arahkan ke Halaman Beranda / Etalase;
+            endif
+            stop
+        endif
+    endif
+else (Lupa Kata Sandi)
+    :Klik "Lupa Kata Sandi?" & masukkan Email terdaftar;
+    |Sistem TokoKita|
+    :Validasi format email;
+    |Database MySQL|
+    :Cek keberadaan email & buat token pada tabel password_reset_tokens;
+    |Sistem TokoKita|
+    if (Email terdaftar?) then (Ya)
+        :Kirim email berisi tautan Reset Kata Sandi;
+    endif
+    :Tampilkan pesan netral "Jika email terdaftar,\ntautan reset telah dikirim";
+    |Pengguna (Guest/Buyer/Seller/Admin)|
+    :Buka tautan dari email & isi Kata Sandi Baru;
+    |Sistem TokoKita|
+    :Validasi token reset & kecocokan sandi baru;
+    if (Token valid?) then (Ya)
+        |Database MySQL|
+        :Update password ter-hash & hapus token reset;
+        |Sistem TokoKita|
+        :Tampilkan notifikasi berhasil & arahkan ke halaman Login;
+    else (Tidak)
+        :Tampilkan error token kadaluwarsa;
+    endif
+    stop
+endif
+@enduml

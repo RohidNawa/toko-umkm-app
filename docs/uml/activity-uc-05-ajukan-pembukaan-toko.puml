@@ -1,0 +1,48 @@
+@startuml
+title Activity Diagram UC-05: Ajukan Pembukaan Toko UMKM
+
+|Pembeli (Customer)|
+start
+:Klik menu "Buka Toko UMKM";
+
+|Sistem TokoKita|
+:Cek status verifikasi email user;
+if (Email sudah terverifikasi?) then (Tidak)
+    :Tampilkan pesan "Harap verifikasi email terlebih dahulu";
+    stop
+else (Ya)
+    |Database MySQL|
+    :Periksa apakah user sudah memiliki record pada tabel stores;
+    |Sistem TokoKita|
+    if (Sudah memiliki toko?) then (Ya)
+        :Periksa status toko saat ini (pending/approved/rejected);
+        if (Status = rejected?) then (Ya)
+            :Tampilkan alasan penolakan & izinkan pengajuan ulang;
+        else (Pending / Approved)
+            :Tampilkan status toko saat ini & blokir duplikasi toko (aturan 1:1);
+            stop
+        endif
+    endif
+endif
+
+|Pembeli (Customer)|
+:Isi formulir pembukaan toko (Nama Toko, Slug URL, Kategori Usaha,\nDeskripsi, Kota/Kecamatan Asal Kirim, Alamat Lengkap,\nNo. Telepon Toko, Nama Bank, No. Rekening, Nama Pemilik Rekening);
+:Unggah Logo Toko (opsional) & klik "Ajukan Toko";
+
+|Sistem TokoKita|
+:Validasi kelengkapan data, keunikan slug toko,\ndan format nomor rekening/gambar;
+if (Validasi lolos?) then (Tidak)
+    :Tampilkan pesan error pada formulir;
+    stop
+else (Ya)
+    if (Ada file logo?) then (Ya)
+        :Simpan logo ke storage/app/public/stores;
+    endif
+    |Database MySQL|
+    :Simpan data ke tabel stores dengan status = 'pending'\ndan is_open = false;
+    :Kirim notifikasi database ke seluruh Admin tentang pengajuan toko baru;
+    |Sistem TokoKita|
+    :Tampilkan halaman status "Pengajuan Toko Sedang Ditinjau Admin";
+endif
+stop
+@enduml

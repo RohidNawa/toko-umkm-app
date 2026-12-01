@@ -1,0 +1,49 @@
+@startuml
+title Sequence Diagram UC-09: Lihat Detail Produk, Varian & Ulasan
+
+autonumber
+actor "Pengunjung / Pembeli" as Visitor
+boundary "Product Detail\nView (Blade)" as View
+control "ProductPublic\nController" as Ctrl
+entity "Product, Variant,\nStore & Review" as Model
+database "MySQL" as DB
+
+Visitor -> Ctrl : GET /produk/{slug}
+activate Ctrl
+Ctrl -> Model : Product::where('slug', $slug)->active()->with(['images', 'variants', 'store'])->first()
+activate Model
+Model -> DB : SELECT * FROM products WHERE slug = ? AND deleted_at IS NULL
+DB --> Model : $product / null
+
+alt Produk tidak ditemukan atau toko tidak valid
+    Model --> Ctrl : null
+    Ctrl --> View : abort(404)
+    View --> Visitor : Tampilkan halaman 404 "Produk tidak tersedia"
+else Produk ditemukan & toko valid
+    Ctrl -> Model : $product->increment('views_count')
+    Model -> DB : UPDATE products SET views_count = views_count + 1 WHERE id = ?
+    Ctrl -> Model : $product->reviews()->visible()->with('user')->latest()->paginate(5)
+    Model -> DB : SELECT * FROM reviews WHERE product_id = ? AND is_visible = 1 LIMIT 5
+    DB --> Model : $reviews
+    Model --> Ctrl : $product, $reviews
+    deactivate Model
+
+    Ctrl -> Ctrl : $product->isPromoActive() [bandingkan now() dengan promo_start_at..promo_end_at]
+    Ctrl --> View : view('catalog.show', compact('product', 'reviews'))
+    View --> Visitor : Tampilkan detail produk (galeri, harga aktif, stok, varian, toko, ulasan)
+end
+deactivate Ctrl
+
+opt Produk memiliki varian & pengunjung memilih varian (JavaScript / Alpine.js)
+    Visitor -> View : Klik tombol pilihan varian (mis. Ukuran M / Hitam)
+    View -> View : Update harga, SKU, dan batas stok varian terpilih secara dinamis
+    View --> Visitor : Tampilkan detail varian terpilih
+end
+
+alt Aksi lanjutan: Tambah ke Keranjang
+    Visitor -> View : Klik "Tambah ke Keranjang" (Lanjut ke sequence UC-14)
+else Aksi lanjutan: Kunjungi Toko
+    Visitor -> View : Klik nama toko -> GET /toko/{store_slug}
+else Selesai membaca
+end
+@enduml

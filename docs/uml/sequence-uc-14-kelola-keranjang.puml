@@ -1,0 +1,90 @@
+@startuml
+title Sequence Diagram UC-14: Kelola Keranjang Belanja Multi-Toko
+
+autonumber
+actor "Pembeli (Customer)" as Buyer
+boundary "Product / Cart\nView (Blade)" as View
+control "CartController" as Ctrl
+entity "ProductVariant,\nCart & CartItem" as Model
+database "MySQL" as DB
+
+alt Alur dari Halaman Detail Produk: Tambah ke Keranjang
+    Buyer -> Ctrl : POST /cart/items (product_variant_id, qty)
+    activate Ctrl
+    Ctrl -> Ctrl : Cek Middleware auth
+
+    alt Belum login
+        Ctrl --> View : redirect('/login')
+        View --> Buyer : Arahkan ke halaman Login
+    else Sudah login
+        Ctrl -> Model : ProductVariant::with('product.store')->findOrFail($variantId)
+        Model -> DB : SELECT product_variants.*, products.*, stores.*
+        DB --> Model : $variant
+
+        alt Pemilik toko == auth()->id()
+            Ctrl --> View : redirect()->back()->withErrors('Tidak dapat membeli produk toko sendiri')
+            View --> Buyer : Tolak aksi beli di toko sendiri
+        else Toko tutup/suspended atau produk tidak aktif
+            Ctrl --> View : redirect()->back()->withErrors('Toko atau produk sedang tidak melayani pembelian')
+            View --> Buyer : Tampilkan pesan penolakan
+        else Stok varian tidak mencukupi (stock < qty)
+            Ctrl --> View : redirect()->back()->withErrors('Stok tidak mencukupi')
+            View --> Buyer : Tampilkan peringatan stok kurang
+        else Memenuhi seluruh syarat
+            Ctrl -> Model : Cart::firstOrCreate(['user_id' => auth()->id()])
+            Model -> DB : SELECT / INSERT carts
+            Ctrl -> Model : CartItem::updateOrCreate(...) dengan validasi total qty <= stock
+            Model -> DB : INSERT / UPDATE cart_items
+            Ctrl --> View : redirect()->back()->with('success', 'Ditambahkan ke keranjang')
+            View --> Buyer : Perbarui badge keranjang & tampilkan notifikasi sukses
+        end
+    end
+    deactivate Ctrl
+
+else Alur di Halaman Keranjang Belanja
+    Buyer -> Ctrl : GET /cart
+    activate Ctrl
+    Ctrl -> Model : Cart::with('items.variant.product.store')->where('user_id', id)->first()
+    Model -> DB : SELECT cart_items JOIN product_variants, products, stores
+    DB --> Model : $cartGroupedByStore
+    Ctrl --> View : view('customer.cart.index', compact('cartGroupedByStore'))
+    deactivate Ctrl
+    View --> Buyer : Tampilkan item keranjang dikelompokkan per Toko
+
+    alt Aksi: Ubah Kuantitas
+        Buyer -> Ctrl : PATCH /cart/items/{item} (qty)
+        activate Ctrl
+        alt qty <= stok & qty >= min_order
+            Ctrl -> Model : $item->update(['qty' => $qty])
+            Model -> DB : UPDATE cart_items SET qty = ?
+            Ctrl --> View : JSON / redirect dengan subtotal baru
+            View --> Buyer : Hitung ulang subtotal & ringkasan
+        else Melebihi stok atau kurang dari min_order
+            Ctrl --> View : JSON error & kembalikan ke batas stok tersedia
+            View --> Buyer : Tampilkan peringatan batas stok
+        end
+        deactivate Ctrl
+
+    else Aksi: Centang / Pilih Item
+        Buyer -> Ctrl : PATCH /cart/items/{item}/toggle
+        activate Ctrl
+        Ctrl -> Model : $item->update(['is_selected' => !$item->is_selected])
+        Model -> DB : UPDATE cart_items SET is_selected = ?
+        Ctrl --> View : JSON total estimasi terbaru
+        deactivate Ctrl
+        View --> Buyer : Perbarui ringkasan estimasi tagihan
+
+    else Aksi: Hapus Item
+        Buyer -> Ctrl : DELETE /cart/items/{item}
+        activate Ctrl
+        Ctrl -> Model : $item->delete()
+        Model -> DB : DELETE FROM cart_items WHERE id = ?
+        Ctrl --> View : redirect()->back()
+        deactivate Ctrl
+        View --> Buyer : Perbarui tampilan keranjang
+
+    else Aksi: Lanjut ke Checkout
+        Buyer -> View : Klik "Checkout" untuk item tercentang (Lanjut ke sequence UC-15)
+    end
+end
+@enduml

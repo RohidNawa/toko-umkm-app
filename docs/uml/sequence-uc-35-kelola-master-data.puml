@@ -1,0 +1,72 @@
+@startuml
+title Sequence Diagram UC-35: Kelola Master Kategori (2 Level), Kurir, Tarif & Komisi Global
+
+autonumber
+actor "Administrator (Admin)" as Admin
+boundary "Master & Setting\nView (Blade)" as View
+control "Admin\\MasterSetting\nController" as Ctrl
+control "RoleMiddleware &\nCache" as Cache
+entity "Category, Courier,\nShippingRate & Setting" as Model
+database "MySQL" as DB
+
+Admin -> Ctrl : Buka menu Data Master & Pengaturan Platform (Middleware role:admin)
+
+alt Tab: Master Kategori (Maks. 2 Level)
+    Admin -> Ctrl : POST/PUT/DELETE /admin/categories (name, slug, icon, parent_id)
+    activate Ctrl
+    Ctrl -> Ctrl : Validasi keunikan slug & kedalaman (jika parent_id terisi, parent harus level 1 / parent_id IS NULL)
+
+    alt Struktur melebihi 2 level atau slug duplikat
+        Ctrl --> View : redirect()->back()->withErrors('Struktur kategori maksimal 2 tingkat')
+        View --> Admin : Tampilkan pesan error struktur kategori
+    else Validasi lolos
+        Ctrl -> Model : Category::updateOrCreate(...) / delete()
+        Model -> DB : INSERT / UPDATE / DELETE categories
+        Ctrl -> Cache : Cache::forget('active_categories_tree')
+        Ctrl --> View : redirect()->back()->with('success', 'Kategori tersimpan')
+        View --> Admin : Tampilkan notifikasi kategori tersimpan
+    end
+    deactivate Ctrl
+
+else Tab: Master Kurir & Tarif Ongkos Kirim
+    alt Sub-menu: Kelola Kurir
+        Admin -> Ctrl : POST/PUT /admin/couriers (code, name, estimated_days, is_active)
+        activate Ctrl
+        Ctrl -> Model : Courier::updateOrCreate(...)
+        Model -> DB : INSERT / UPDATE couriers
+        Ctrl --> View : redirect()->back()->with('success', 'Data kurir diperbarui')
+        deactivate Ctrl
+        View --> Admin : Tampilkan notifikasi kurir diperbarui
+    else Sub-menu: Kelola Tarif Ongkos Kirim
+        Admin -> Ctrl : POST/PUT /admin/shipping-rates (courier_id, origin_city, dest_city, cost_per_kg)
+        activate Ctrl
+        Ctrl -> Ctrl : Validasi cost_per_kg >= 0 & keunikan rute
+        alt Valid
+            Ctrl -> Model : ShippingRate::updateOrCreate(...)
+            Model -> DB : INSERT / UPDATE shipping_rates
+            Ctrl --> View : redirect()->back()->with('success', 'Tarif ongkir disimpan')
+        else Tidak valid
+            Ctrl --> View : redirect()->back()->withErrors()
+        end
+        deactivate Ctrl
+        View --> Admin : Tampilkan hasil penyimpanan tarif
+    end
+
+else Tab: Pengaturan Global Platform
+    Admin -> Ctrl : PUT /admin/settings (commission_rate, payment_expiry_hours, auto_complete_days, min_withdrawal, bank_accounts)
+    activate Ctrl
+    Ctrl -> Ctrl : Validasi rentang numerik (commission_rate: 0..30, payment_expiry_hours >= 1)
+
+    alt Validasi angka gagal
+        Ctrl --> View : redirect()->back()->withErrors()
+        View --> Admin : Tampilkan error validasi angka
+    else Validasi lolos
+        Ctrl -> Model : PlatformSetting::setMany($validated)
+        Model -> DB : UPDATE platform_settings SET value = ? WHERE key = ?
+        Ctrl -> Cache : Cache::forget('platform_settings')
+        Ctrl --> View : redirect()->back()->with('success', 'Konfigurasi platform disimpan')
+        View --> Admin : Tampilkan notifikasi sukses
+    end
+    deactivate Ctrl
+end
+@enduml

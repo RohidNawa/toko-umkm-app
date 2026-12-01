@@ -1,0 +1,49 @@
+@startuml
+title Sequence Diagram LAP-12: Laporan Realisasi Pencairan Dana (Payout) Platform
+
+autonumber
+actor "Administrator (Admin)" as Admin
+boundary "Admin Payout Report\nView (Blade)" as View
+control "Admin\\ReportController" as Ctrl
+control "ReportFilterRequest" as Req
+control "ReportService" as Svc
+entity "Withdrawal, Store\n& User (Admin)" as Model
+database "MySQL" as DB
+
+Admin -> Ctrl : GET /admin/reports/payouts?start_date=&end_date=&status=all|pending|completed|rejected&store_id=
+activate Ctrl
+Ctrl -> Req : Middleware role:admin & validasi parameter filter
+activate Req
+
+alt Filter tanggal tidak valid
+    Req --> Ctrl : ValidationException
+    Ctrl --> View : redirect()->back()->withErrors('Filter tanggal tidak valid')
+    View --> Admin : Tampilkan pesan error filter tanggal
+else Filter valid
+    Req --> Ctrl : validated filters
+    deactivate Req
+    Ctrl -> Svc : getPlatformPayoutReport($filters)
+    activate Svc
+    Svc -> Model : Withdrawal::with(['store', 'processor'])->filter($filters)->latest()->paginate(20)
+    Model -> DB : SELECT withdrawals.*, stores.name, users.name AS processor_name\nWHERE created_at BETWEEN ? AND ? LIMIT 20
+    DB --> Model : $withdrawals
+    Svc -> Model : Hitung ringkasan agregat (Total Pending, Total Completed, Total Rejected)
+    Model -> DB : SELECT status, SUM(amount) FROM withdrawals GROUP BY status
+    DB --> Model : $payoutSummary
+    Svc --> Ctrl : $withdrawals, $payoutSummary
+    deactivate Svc
+
+    alt Riwayat pencairan ditemukan
+        Ctrl --> View : view('admin.reports.payouts', compact('withdrawals', 'payoutSummary'))
+        View --> Admin : Tampilkan kartu ringkasan arus payout & tabel rinci pencairan dana
+    else Riwayat pencairan kosong
+        Ctrl --> View : view('admin.reports.payouts', empty=true)
+        View --> Admin : Tampilkan status kosong sesuai filter
+    end
+end
+deactivate Ctrl
+
+opt Admin ingin mengekspor laporan
+    Admin -> View : Klik "Ekspor PDF" atau "Ekspor Excel" (Lanjut ke sequence UC-38)
+end
+@enduml

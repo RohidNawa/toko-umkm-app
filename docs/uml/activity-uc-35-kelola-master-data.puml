@@ -1,0 +1,52 @@
+@startuml
+title Activity Diagram UC-35: Kelola Master Kategori (2 Level), Kurir, Tarif & Komisi Global
+
+|Administrator Platform (Admin)|
+start
+:Buka menu "Data Master & Pengaturan Platform";
+
+|Sistem TokoKita|
+:Verifikasi Middleware role:admin;
+
+|Administrator Platform (Admin)|
+if (Pilih tab pengaturan?) then (Master Kategori - 2 Level)
+    :Pilih aksi Tambah / Edit / Hapus Kategori;
+    :Isi Nama Kategori, Slug, Ikon, dan Parent Category (Kosong jika Induk,\natau pilih Kategori Induk jika Sub-Kategori);
+    |Sistem TokoKita|
+    :Validasi kedalaman maksimal 2 level (sub-kategori tidak boleh punya anak lagi)\ndan keunikan slug;
+    if (Valid?) then (Ya)
+        |Database MySQL|
+        :Simpan/update tabel categories (hapus cache kategori);
+        |Sistem TokoKita|
+        :Tampilkan notifikasi kategori tersimpan;
+    else (Tidak)
+        :Tampilkan pesan error struktur kategori;
+    endif
+elseif (Master Kurir & Tarif Ongkir) then
+    if (Sub-menu?) then (Kelola Kurir)
+        :Tambah/edit kode kurir, nama ekspedisi, estimasi hari, & status aktif pada tabel couriers;
+    else (Kelola Tarif Ongkos Kirim)
+        :Tentukan kurir, kota asal, kota tujuan, & tarif per kg pada tabel shipping_rates;
+    endif
+    |Sistem TokoKita|
+    :Validasi tarif >= 0 & keunikan rute;
+    |Database MySQL|
+    :Simpan/update tabel couriers atau shipping_rates;
+    |Sistem TokoKita|
+    :Tampilkan notifikasi data pengiriman diperbarui;
+else (Pengaturan Global Platform)
+    :Ubah persentase komisi platform (commission_rate %),\nbatas waktu kedaluwarsa bayar (jam), batas auto-complete (hari),\nminimum nominal penarikan dana, & info rekening resmi transfer manual;
+    :Klik "Simpan Pengaturan";
+    |Sistem TokoKita|
+    :Validasi rentang nilai numerik (mis. komisi 0–30%, jam >= 1);
+    if (Valid?) then (Ya)
+        |Database MySQL|
+        :Update key-value pada tabel platform_settings & refresh cache;
+        |Sistem TokoKita|
+        :Tampilkan notifikasi "Konfigurasi platform berhasil disimpan";
+    else (Tidak)
+        :Tampilkan error validasi angka;
+    endif
+endif
+stop
+@enduml

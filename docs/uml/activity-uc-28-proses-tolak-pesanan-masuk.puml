@@ -1,0 +1,55 @@
+@startuml
+title Activity Diagram UC-28: Proses / Tolak Pesanan Masuk
+
+|Pemilik Toko UMKM (Seller)|
+start
+:Buka menu "Pesanan Masuk" pada Dashboard Toko;
+
+|Sistem TokoKita|
+:Verifikasi role:seller & StorePolicy;
+|Database MySQL|
+:Ambil daftar orders milik store_id terkait (filter tab status, cari invoice/pembeli);
+|Sistem TokoKita|
+:Tampilkan daftar pesanan masuk (sorot pesanan berstatus 'paid' yang perlu diproses);
+
+|Pemilik Toko UMKM (Seller)|
+:Pilih salah satu pesanan berstatus 'paid' & buka detailnya;
+if (Keputusan Pemilik Toko?) then (Terima & Proses Pesanan)
+    :Klik tombol "Proses / Kemas Pesanan";
+    |Sistem TokoKita|
+    :Verifikasi OrderPolicy & status saat ini == 'paid';
+    |Database MySQL|
+    :Mulai DB::transaction();
+    :Kunci baris order (lockForUpdate());
+    :Update order.status = 'processing', processed_at = NOW();
+    :Catat riwayat ke order_status_histories;
+    :Commit transaksi;
+    :Kirim notifikasi ke Pembeli bahwa pesanan sedang dikemas;
+    |Sistem TokoKita|
+    :Tampilkan tombol cetak Invoice & Label Pengiriman (UC-29)\nserta tombol Input Resi (UC-30);
+else (Tolak / Batalkan Pesanan)
+    :Klik "Tolak Pesanan" & wajib isi alasan penolakan (mis. stok fisik rusak);
+    |Sistem TokoKita|
+    :Validasi alasan penolakan wajib diisi & cek status in ('paid', 'processing');
+    if (Valid?) then (Tidak)
+        :Tampilkan error alasan wajib diisi atau status tidak valid;
+        stop
+    else (Ya)
+        |Database MySQL|
+        :Mulai DB::transaction();
+        :Kunci order (lockForUpdate()) & ubah status = 'cancelled',\ncancelled_by = 'seller', cancellation_reason;
+        :Catat order_status_histories;
+        repeat :Untuk tiap item di order_items;
+            :Kunci product_variants & kembalikan stok (+qty);
+            :Catat log 'order_cancelled' ke stock_movements;
+        repeat while (Masih ada item?) is (Ya)
+        ->Tidak;
+        :Panggil UC-20 (Kurangi pending_balance & catat refund escrow);
+        :Buat entri permintaan pengembalian dana ke pembeli untuk diproses Admin;
+        :Commit transaksi;
+        |Sistem TokoKita|
+        :Kirim notifikasi pembatalan & info proses refund ke Pembeli;
+    endif
+endif
+stop
+@enduml

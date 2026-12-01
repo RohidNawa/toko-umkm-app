@@ -1,0 +1,37 @@
+@startuml
+title Activity Diagram LAP-01: Lihat Dashboard KPI & Grafik Kinerja Toko
+
+|Pemilik Toko UMKM (Seller)|
+start
+:Masuk ke halaman Dashboard Toko;
+:Pilih filter periode cepat (Hari Ini / 7 Hari / 30 Hari / Bulan Berjalan);
+
+|Sistem TokoKita (ReportService)|
+:Verifikasi role:seller & StorePolicy (store_id milik pengguna);
+
+|Database MySQL|
+fork
+    :Hitung KPI periode terpilih pada orders\n(omzet bersih, total pesanan masuk, perlu diproses, sedang dikirim);
+fork again
+    :Hitung jumlah produk/varian dengan stok <= low_stock_threshold;
+fork again
+    :Query agregasi tren pendapatan harian/bulanan (SUM net_amount GROUP BY tanggal);
+fork again
+    :Query komposisi jumlah pesanan berdasarkan status (paid, processing, shipped, completed, cancelled);
+fork again
+    :Query Top 5 produk terlaris toko (ORDER BY total_qty DESC LIMIT 5);
+end fork
+
+|Sistem TokoKita (ReportService)|
+:Format dataset menjadi JSON untuk Chart.js\n(Line Chart tren penjualan & Donut Chart status pesanan);
+:Render Dashboard KPI, Grafik Interaktif, Widget Peringatan Stok Kritis,\ndan Tabel 5 Produk Terlaris;
+
+|Pemilik Toko UMKM (Seller)|
+if (Klik widget/shortcut lanjutan?) then (Lihat Detail Stok Kritis)
+    :Arahkan ke LAP-06;
+elseif (Proses Pesanan Tertunda) then
+    :Arahkan ke UC-28;
+else (Selesai Memantau)
+endif
+stop
+@enduml

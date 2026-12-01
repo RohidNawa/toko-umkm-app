@@ -1,0 +1,65 @@
+@startuml
+title Sequence Diagram UC-01: Registrasi Akun & Verifikasi Email
+
+autonumber
+actor "Pengunjung (Guest)" as Guest
+boundary "Register View\n(Blade)" as View
+control "RegisteredUser\nController" as Ctrl
+control "RegisterRequest\n(FormRequest)" as Req
+entity "User\n(Eloquent Model)" as User
+control "Mail / SignedURL\nService" as Mail
+database "MySQL" as DB
+
+Guest -> View : Buka halaman /register & isi formulir\n(nama, email, no_hp, password)
+Guest -> Ctrl : POST /register (Submit form)
+activate Ctrl
+Ctrl -> Req : validate(nama, email unique, no_hp, password)
+activate Req
+Req -> DB : SELECT COUNT(*) FROM users WHERE email = ?
+DB --> Req : hasil cek keunikan email
+
+alt Input tidak valid atau email sudah terdaftar
+    Req --> Ctrl : ValidationException
+    deactivate Req
+    Ctrl --> View : redirect()->back()->withErrors()
+    View --> Guest : Tampilkan pesan error & perbaiki input
+else Input valid & email belum terdaftar
+    Req --> Ctrl : validated data
+    deactivate Req
+    Ctrl -> Ctrl : Hash::make(password) [Bcrypt/Argon2id]
+    Ctrl -> User : create(role='customer', email_verified_at=NULL)
+    activate User
+    User -> DB : INSERT INTO users (...)
+    DB --> User : user_id baru
+    User --> Ctrl : $user
+    deactivate User
+
+    Ctrl -> Mail : event(new Registered($user))\nGenerate Signed Verification URL
+    activate Mail
+    Mail --> Guest : Kirim email tautan verifikasi bertanda tangan
+    deactivate Mail
+    Ctrl --> View : view('auth.verify-email')
+    View --> Guest : Tampilkan pemberitahuan "Cek Email Verifikasi"
+end
+deactivate Ctrl
+
+Guest -> Ctrl : GET /email/verify/{id}/{hash}?signature=...
+activate Ctrl
+Ctrl -> Ctrl : Middleware 'signed' verifikasi signature & expiry
+
+alt Token tidak valid atau kedaluwarsa
+    Ctrl --> View : view('auth.verify-email', status='invalid')
+    View --> Guest : Tampilkan error & tombol "Kirim Ulang Verifikasi"
+else Token valid & belum kedaluwarsa
+    Ctrl -> User : markEmailAsVerified()
+    activate User
+    User -> DB : UPDATE users SET email_verified_at = NOW() WHERE id = ?
+    DB --> User : updated
+    User --> Ctrl : true
+    deactivate User
+    Ctrl -> Ctrl : Auth::login($user)
+    Ctrl --> View : redirect('/etalase')
+    View --> Guest : Arahkan ke Etalase / Dashboard Pembeli
+end
+deactivate Ctrl
+@enduml

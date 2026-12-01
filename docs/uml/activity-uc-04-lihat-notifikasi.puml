@@ -1,0 +1,42 @@
+@startuml
+title Activity Diagram UC-04: Lihat Notifikasi In-App
+
+|Pengguna Terautentikasi (Buyer/Seller/Admin)|
+start
+:Login ke sistem & lihat ikon lonceng notifikasi pada header;
+
+|Sistem TokoKita|
+|Database MySQL|
+:Hitung jumlah notifikasi pada tabel notifications\ndengan notifiable_id = user.id AND read_at IS NULL;
+|Sistem TokoKita|
+:Tampilkan badge angka jumlah notifikasi belum dibaca;
+
+|Pengguna Terautentikasi (Buyer/Seller/Admin)|
+:Klik ikon lonceng atau buka halaman "Semua Notifikasi";
+
+|Sistem TokoKita|
+|Database MySQL|
+:Ambil daftar notifikasi terurut terbaru (pagination);
+|Sistem TokoKita|
+:Render daftar notifikasi (pesan, waktu, status baca, ikon jenis);
+
+|Pengguna Terautentikasi (Buyer/Seller/Admin)|
+if (Pilih aksi?) then (Klik Salah Satu Notifikasi)
+    |Sistem TokoKita|
+    :Verifikasi kepemilikan notifikasi (notifiable_id == auth.id);
+    if (read_at masih NULL?) then (Ya)
+        |Database MySQL|
+        :Update read_at = NOW();
+    endif
+    |Sistem TokoKita|
+    :Arahkan pengguna ke URL target\n(mis. detail pesanan, stok kritis, atau payout);
+elseif (Tandai Semua Sudah Dibaca) then
+    |Sistem TokoKita|
+    |Database MySQL|
+    :Update read_at = NOW() untuk semua notifikasi\nbelum dibaca milik user;
+    |Sistem TokoKita|
+    :Reset badge notifikasi menjadi 0;
+else (Tutup / Selesai)
+endif
+stop
+@enduml

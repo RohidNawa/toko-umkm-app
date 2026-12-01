@@ -1,0 +1,59 @@
+@startuml
+title Activity Diagram UC-10: Kelola Produk, Multi-Foto & Ambang Stok Minimum
+
+|Pemilik Toko UMKM (Seller)|
+start
+:Buka menu "Produk Saya" pada Dashboard Toko;
+
+|Sistem TokoKita|
+:Verifikasi role:seller & StorePolicy;
+|Database MySQL|
+:Ambil daftar produk milik store_id terkait (filter status/kategori);
+|Sistem TokoKita|
+:Tampilkan daftar produk beserta badge stok & status;
+
+|Pemilik Toko UMKM (Seller)|
+if (Pilih operasi CRUD?) then (Tambah Produk Baru)
+    :Isi Nama Produk, Kategori (2 Level), SKU, Harga,\nBerat (gram), Stok Awal, Ambang Batas Stok Minimum,\nKondisi, Deskripsi, dan Status (Aktif / Draft);
+    :Unggah 1–5 Foto Produk & pilih Foto Utama (Thumbnail);
+    :Klik "Simpan Produk";
+    |Sistem TokoKita|
+    :Validasi input, keunikan slug/SKU per toko,\nserta MIME & ukuran tiap foto (maks. 2 MB);
+    if (Validasi lolos?) then (Tidak)
+        :Tampilkan pesan error validasi;
+        stop
+    else (Ya)
+        |Database MySQL|
+        :Mulai DB::transaction();
+        :Simpan record ke tabel products;
+        :Simpan berkas foto ke storage & record ke product_images;
+        if (Produk tidak memakai varian tambahan?) then (Ya)
+            :Buat varian default pada product_variants\n& catat stok awal ke stock_movements (type = 'initial');
+        endif
+        :Commit transaksi;
+        |Sistem TokoKita|
+        :Tampilkan notifikasi "Produk berhasil ditambahkan";
+    endif
+elseif (Edit / Arsipkan Produk) then
+    :Pilih produk & ubah data, foto, atau status (Aktif/Arsip);
+    |Sistem TokoKita|
+    :Validasi ProductPolicy (produk milik toko sendiri) & input form;
+    if (Valid?) then (Ya)
+        |Database MySQL|
+        :Update tabel products & sinkronkan product_images;
+        |Sistem TokoKita|
+        :Tampilkan notifikasi "Perubahan produk disimpan";
+    else (Tidak)
+        :Tampilkan error otorisasi/validasi;
+    endif
+else (Hapus Produk)
+    :Klik "Hapus" pada produk & konfirmasi;
+    |Sistem TokoKita|
+    :Validasi ProductPolicy & cek tidak ada pesanan aktif tertunda;
+    |Database MySQL|
+    :Jalankan Soft Delete (deleted_at = NOW())\nagar riwayat transaksi/laporan historis tetap utuh;
+    |Sistem TokoKita|
+    :Tampilkan notifikasi "Produk berhasil dihapus";
+endif
+stop
+@enduml

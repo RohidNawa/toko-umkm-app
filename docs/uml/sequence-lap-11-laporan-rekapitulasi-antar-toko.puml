@@ -1,0 +1,49 @@
+@startuml
+title Sequence Diagram LAP-11: Laporan Rekapitulasi Transaksi & Komisi Antar-Toko
+
+autonumber
+actor "Administrator (Admin)" as Admin
+boundary "Admin Store Report\nView (Blade + Chart.js)" as View
+control "Admin\\ReportController" as Ctrl
+control "ReportFilterRequest" as Req
+control "ReportService" as Svc
+entity "Store, Order &\nStoreBalanceLedger" as Model
+database "MySQL" as DB
+
+Admin -> Ctrl : GET /admin/reports/stores?start_date=&end_date=&status=&city=
+activate Ctrl
+Ctrl -> Req : Middleware role:admin & validasi filter tanggal
+activate Req
+
+alt Filter tanggal tidak valid
+    Req --> Ctrl : ValidationException
+    Ctrl --> View : redirect()->back()->withErrors('Rentang tanggal tidak valid')
+    View --> Admin : Tampilkan pesan error rentang tanggal
+else Filter valid
+    Req --> Ctrl : validated filters
+    deactivate Req
+    Ctrl -> Svc : getCrossStoreTransactionReport($filters)
+    activate Svc
+    Svc -> Model : Query stores LEFT JOIN orders(completed) LEFT JOIN store_balance_ledgers(platform_fee)
+    Model -> DB : SELECT stores.name, stores.city, COUNT(products), COUNT(orders), SUM(orders.subtotal) AS gmv,\nSUM(ledgers.amount) AS commission, stores.avg_rating GROUP BY stores.id ORDER BY gmv DESC
+    DB --> Model : $storeRows
+    Model --> Svc : $storeRows
+
+    alt Data toko tidak tersedia
+        Svc --> Ctrl : empty dataset
+        Ctrl --> View : view('admin.reports.stores', empty=true)
+        View --> Admin : Tampilkan pesan tidak ada data transaksi toko sesuai filter
+    else Data toko tersedia
+        Svc -> Svc : Hitung Grand Total GMV & Grand Total Komisi Platform\n& siapkan JSON Grafik Bar Top 10 Toko (Chart.js)
+        Svc --> Ctrl : $reportData
+        Ctrl --> View : view('admin.reports.stores', compact('reportData'))
+        View --> Admin : Render Grafik Bar Top 10 Toko + Tabel Rekapitulasi Lintas Toko
+    end
+    deactivate Svc
+end
+deactivate Ctrl
+
+opt Admin ingin mengekspor laporan
+    Admin -> View : Klik "Ekspor PDF" atau "Ekspor Excel" (Lanjut ke sequence UC-38)
+end
+@enduml

@@ -1,0 +1,34 @@
+@startuml
+title Activity Diagram LAP-05: Laporan Penjualan per Kategori Produk
+
+|Pemilik Toko UMKM (Seller)|
+start
+:Buka menu "Laporan -> Penjualan per Kategori";
+:Pilih rentang tanggal laporan & klik "Tampilkan";
+
+|Sistem TokoKita (ReportService)|
+:Verifikasi role:seller & validasi rentang tanggal;
+if (Rentang tanggal valid?) then (Tidak)
+    :Tampilkan error tanggal tidak valid;
+    stop
+endif
+
+|Database MySQL|
+:Query categories JOIN products JOIN order_items JOIN orders (status = 'completed')\nuntuk store_id terkait dalam rentang tanggal;\nHitung per kategori: jumlah produk aktif, total unit terjual, dan total omzet;
+
+|Sistem TokoKita (ReportService)|
+if (Data kategori terjual tersedia?) then (Tidak)
+    :Tampilkan pesan data penjualan per kategori kosong;
+else (Ya)
+    :Hitung persentase pangsa penjualan (%) masing-masing kategori;
+    :Siapkan dataset Grafik Pie/Donut Pangsa Kategori & Grafik Bar Perbandingan (Chart.js);
+    :Render visualisasi grafik beserta tabel rekapitulasi kategori;
+endif
+
+|Pemilik Toko UMKM (Seller)|
+if (Ingin ekspor?) then (Ya)
+    :Klik "Ekspor PDF" atau "Ekspor Excel" -> Lanjut ke UC-38;
+else (Tidak)
+endif
+stop
+@enduml

@@ -1,0 +1,72 @@
+@startuml
+title Sequence Diagram UC-05: Ajukan Pembukaan Toko UMKM
+
+autonumber
+actor "Pembeli (Customer)" as Buyer
+boundary "Open Store View\n(Blade)" as View
+control "StoreOnboarding\nController" as Ctrl
+control "StoreRequest &\nMiddleware verified" as Guard
+control "Laravel Storage" as Storage
+entity "Store &\nUser (Admin)" as Model
+database "MySQL" as DB
+
+Buyer -> Ctrl : GET /store/register
+activate Ctrl
+Ctrl -> Guard : Cek auth()->user()->hasVerifiedEmail()
+activate Guard
+
+alt Email belum terverifikasi
+    Guard --> Ctrl : Redirect verified notice
+    Ctrl --> View : redirect('/email/verify')
+    View --> Buyer : Tampilkan pesan "Harap verifikasi email terlebih dahulu"
+else Email sudah terverifikasi
+    Guard -> Model : Store::where('user_id', auth()->id())->first()
+    activate Model
+    Model -> DB : SELECT * FROM stores WHERE user_id = ?
+    DB --> Model : $existingStore / null
+    Model --> Guard : $existingStore
+    deactivate Model
+
+    alt Sudah memiliki toko dengan status 'pending' atau 'approved'
+        Guard --> Ctrl : abort/redirect status toko
+        Ctrl --> View : view('store.status', compact('existingStore'))
+        View --> Buyer : Tampilkan status toko & blokir duplikasi (aturan 1:1)
+    else Belum punya toko atau status sebelumnya 'rejected'
+        Guard --> Ctrl : izinkan pengajuan
+        deactivate Guard
+        Ctrl --> View : view('store.create', compact('existingStore'))
+        View --> Buyer : Tampilkan formulir pembukaan toko UMKM
+    end
+end
+deactivate Ctrl
+
+Buyer -> Ctrl : POST /store/register (nama, slug, kategori, alamat kirim, rekening, logo)
+activate Ctrl
+Ctrl -> Guard : StoreRequest::validate(unique:stores.slug, logo image max:2048, rekening)
+activate Guard
+
+alt Validasi gagal
+    Guard --> Ctrl : ValidationException
+    Ctrl --> View : redirect()->back()->withErrors()
+    View --> Buyer : Tampilkan pesan error pada formulir
+else Validasi lolos
+    Guard --> Ctrl : validated data
+    deactivate Guard
+    alt Ada file logo diunggah
+        Ctrl -> Storage : store('public/stores/logos')
+        activate Storage
+        Storage --> Ctrl : $logoPath
+        deactivate Storage
+    end
+    Ctrl -> Model : Store::updateOrCreate(['user_id' => id], ['status' => 'pending', 'is_open' => false, ...])
+    activate Model
+    Model -> DB : INSERT / UPDATE stores
+    DB --> Model : $store
+    Model -> DB : Notification::send($admins, new NewStoreApplication($store))
+    Model --> Ctrl : $store
+    deactivate Model
+    Ctrl --> View : redirect('/store/status')
+    View --> Buyer : Tampilkan halaman "Pengajuan Toko Sedang Ditinjau Admin"
+end
+deactivate Ctrl
+@enduml

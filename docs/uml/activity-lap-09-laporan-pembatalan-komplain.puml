@@ -1,0 +1,32 @@
+@startuml
+title Activity Diagram LAP-09: Laporan Pembatalan, Komplain & Retur Pesanan
+
+|Pemilik Toko UMKM (Seller)|
+start
+:Buka menu "Laporan -> Pembatalan, Komplain & Retur";
+:Pilih filter (Rentang Tanggal & Status Akhir: Semua / Cancelled / Complained / Refunded);
+:Klik "Tampilkan";
+
+|Sistem TokoKita (ReportService)|
+:Verifikasi role:seller & validasi filter tanggal;
+if (Filter tanggal valid?) then (Tidak)
+    :Tampilkan error filter tanggal;
+    stop
+endif
+
+|Database MySQL|
+:Hitung metrik keseluruhan pesanan pada periode terkait:\n- Total pesanan masuk vs jumlah selesai vs jumlah batal/refund\n- Order Completion Rate (%) & Cancellation Rate (%)\n- Total nominal transaksi batal/refund;
+:Query daftar orders berstatus 'cancelled', 'complained', atau 'refunded'\nLEFT JOIN complaints (filter by store_id & rentang tanggal);
+:Kelompokkan jumlah pembatalan berdasarkan pihak/alasan pembatalan\n(Pembeli, Penjual, Sistem Kedaluwarsa, Sengketa Refund);
+
+|Sistem TokoKita (ReportService)|
+:Siapkan dataset Grafik Donut Komposisi Penyebab Pembatalan (Chart.js);
+:Tampilkan kartu rasio keberhasilan vs pembatalan, Grafik Donut,\ndan Tabel Rincian Pesanan Batal/Komplain/Refund;
+
+|Pemilik Toko UMKM (Seller)|
+if (Ingin ekspor?) then (Ya)
+    :Klik "Ekspor PDF" atau "Ekspor Excel" -> Lanjut ke UC-38;
+else (Tidak)
+endif
+stop
+@enduml

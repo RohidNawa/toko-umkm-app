@@ -1,0 +1,40 @@
+@startuml
+title Sequence Diagram LAP-06: Laporan Status Persediaan & Stok Kritis
+
+autonumber
+actor "Pemilik Toko (Seller)" as Seller
+boundary "Inventory Status\nView (Blade)" as View
+control "Seller\\ReportController" as Ctrl
+control "StorePolicy" as Policy
+control "ReportService" as Svc
+entity "Product, ProductVariant\n& Category" as Model
+database "MySQL" as DB
+
+Seller -> Ctrl : GET /seller/reports/inventory?category_id=&stock_status=all|safe|low|empty
+activate Ctrl
+Ctrl -> Policy : Middleware role:seller & authorize('manage', $store)
+activate Policy
+Policy --> Ctrl : authorized
+deactivate Policy
+
+Ctrl -> Svc : getInventoryStatusReport($store->id, $filters)
+activate Svc
+Svc -> Model : ProductVariant::whereStore($store->id)->with(['product.category'])->get()
+Model -> DB : SELECT product_variants.*, products.*, categories.* WHERE store_id=? AND deleted_at IS NULL
+DB --> Model : $variants
+
+Svc -> Svc : Evaluasi status setiap SKU:\n(stock == 0 -> 'Habis'; stock <= low_stock_threshold -> 'Menipis'; else -> 'Aman')\n& hitung nilai aset = SUM(stock * price)
+Svc --> Ctrl : $inventoryData (summaryCounts, assetValue, $variants)
+deactivate Svc
+
+Ctrl --> View : view('seller.reports.inventory', compact('inventoryData'))
+deactivate Ctrl
+View --> Seller : Tampilkan kartu ringkasan SKU, nilai aset, & tabel berindikator warna
+
+alt Aksi lanjutan: Restock Cepat pada SKU Kritis
+    Seller -> View : Klik "Tambah Stok" pada baris SKU (Lanjut ke sequence UC-13)
+else Aksi lanjutan: Ekspor untuk Stok Opname
+    Seller -> View : Klik "Ekspor PDF" atau "Ekspor Excel" (Lanjut ke sequence UC-38)
+else Selesai memantau
+end
+@enduml

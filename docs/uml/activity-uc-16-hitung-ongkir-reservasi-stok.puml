@@ -1,0 +1,45 @@
+@startuml
+title Activity Diagram UC-16: Hitung Ongkos Kirim & Reservasi Stok Atomik
+
+|Sistem TokoKita (CheckoutService)|
+start
+:Terima daftar item tercentang per toko,\nid alamat tujuan, dan pilihan kurir per toko;
+
+|Database MySQL|
+:Mulai DB::transaction();
+
+repeat :Ambil kelompok toko berikutnya;
+    :Ambil data toko & validasi status = 'approved' AND is_open = true;
+    if (Toko aktif & buka?) then (Tidak)
+        :Rollback transaksi & lempar StoreClosedException;
+        stop
+    endif
+    :Hitung total berat paket toko = SUM(berat_produk * qty);
+    :Bulatkan berat ke kilogram (minimal 1 kg);
+    :Query tarif ongkos kirim dari tabel shipping_rates\n(kota asal toko -> kota tujuan pembeli, courier_id);
+    if (Tarif kurir ditemukan?) then (Tidak)
+        :Rollback transaksi & lempar ShippingUnavailableException;
+        stop
+    endif
+    :Hitung ongkir toko = tarif_per_kg * berat_kg_bulat;
+
+    repeat :Ambil item produk/varian berikutnya dalam toko;
+        :Kunci baris varian dengan SELECT ... FOR UPDATE (lockForUpdate());
+        if (Produk aktif & stok >= qty diminta?) then (Tidak)
+            :Rollback transaksi & lempar InsufficientStockException;
+            stop
+        endif
+        :Evaluasi harga aktif (harga promo jika berlaku, else harga normal);
+        :Kurangi stok varian: stock_after = stock_before - qty;
+        :Insert log kartu stok ke stock_movements\n(type = 'order_reserved', qty = -qty);
+    repeat while (Masih ada item dalam toko?) is (Ya)
+    ->Tidak;
+repeat while (Masih ada kelompok toko?) is (Ya)
+->Tidak;
+
+:Hitung total_tagihan = SUM(subtotal_toko + ongkir_toko) + biaya_layanan;
+:Commit DB::transaction();
+|Sistem TokoKita (CheckoutService)|
+:Kembalikan hasil kalkulasi & daftar order siap bayar ke UC-15;
+stop
+@enduml

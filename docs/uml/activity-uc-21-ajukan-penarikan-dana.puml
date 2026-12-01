@@ -1,0 +1,38 @@
+@startuml
+title Activity Diagram UC-21: Ajukan Penarikan Dana Toko (Payout)
+
+|Pemilik Toko UMKM (Seller)|
+start
+:Buka menu "Keuangan & Saldo Toko";
+
+|Sistem TokoKita|
+:Verifikasi role:seller & StorePolicy;
+|Database MySQL|
+:Ambil nilai available_balance, pending_balance, data rekening bank toko,\ndan riwayat withdrawals;
+|Sistem TokoKita|
+:Tampilkan ringkasan saldo & tombol "Ajukan Penarikan Dana";
+
+|Pemilik Toko UMKM (Seller)|
+:Klik "Ajukan Penarikan Dana";
+:Masukkan nominal penarikan yang diinginkan & catatan (opsional);
+:Masukkan kata sandi akun untuk otorisasi keamanan & klik "Kirim Pengajuan";
+
+|Sistem TokoKita|
+:Validasi kata sandi, kelengkapan rekening bank toko,\nnominal >= batas minimum penarikan, dan nominal <= available_balance;
+if (Semua validasi terpenuhi?) then (Tidak)
+    :Tampilkan pesan error (mis. saldo tidak cukup / sandi salah / rekening kosong);
+    stop
+else (Ya)
+    |Database MySQL|
+    :Mulai DB::transaction();
+    :Kunci baris stores (lockForUpdate()) & verifikasi ulang available_balance >= nominal;
+    :Kurangi stores.available_balance sebesar nominal penarikan (hold saldo);
+    :Insert record ke tabel withdrawals dengan status = 'pending'\n& snapshot nama bank + nomor rekening tujuan;
+    :Catat entri mutasi 'withdrawal_hold' (-nominal) di store_balance_ledgers;
+    :Commit transaksi;
+    :Kirim notifikasi database ke Admin tentang pengajuan payout baru;
+    |Sistem TokoKita|
+    :Tampilkan notifikasi "Pengajuan penarikan dana berhasil dikirim"\n(Menunggu diproses Admin pada UC-36);
+endif
+stop
+@enduml

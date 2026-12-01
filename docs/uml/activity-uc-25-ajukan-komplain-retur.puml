@@ -1,0 +1,43 @@
+@startuml
+title Activity Diagram UC-25: Ajukan Komplain / Retur Pesanan
+
+|Pembeli (Customer)|
+start
+:Pada halaman Detail Pesanan berstatus 'shipped',\nklik tombol "Ajukan Komplain";
+
+|Sistem TokoKita|
+:Verifikasi OrderPolicy & cek pesanan belum berstatus 'completed'/'complained';
+if (Memenuhi syarat komplain?) then (Tidak)
+    :Tampilkan pesan "Komplain hanya dapat diajukan saat pesanan berstatus Dikirim";
+    stop
+endif
+:Tampilkan formulir pengajuan komplain;
+
+|Pembeli (Customer)|
+:Pilih jenis kendala (Barang Rusak / Tidak Sesuai / Kurang Jumlah / Belum Sampai);
+:Tulis deskripsi kronologi & pilih solusi yang diharapkan (Pengembalian Dana / Kirim Ulang);
+:Unggah 1–3 foto bukti paket/produk & klik "Kirim Komplain";
+
+|Sistem TokoKita|
+:Validasi deskripsi & berkas foto bukti (JPG/PNG, maks. 2 MB/foto);
+if (Validasi lolos?) then (Tidak)
+    :Tampilkan pesan error validasi;
+    stop
+else (Ya)
+    :Simpan foto bukti ke storage/app/public/complaints;
+    |Database MySQL|
+    :Mulai DB::transaction();
+    :Insert record ke tabel complaints (status = 'open', bukti foto);
+    :Update order.status = 'complained' (menahan rilis dana escrow & mencegah auto-complete);
+    :Catat perubahan status pada order_status_histories;
+    :Commit transaksi;
+    |Sistem TokoKita|
+    fork
+        :Kirim notifikasi komplain baru ke Pemilik Toko (UC-31);
+    fork again
+        :Kirim notifikasi pemantauan sengketa ke Admin (UC-37);
+    end fork
+    :Tampilkan halaman ruang diskusi/pantauan komplain kepada Pembeli;
+endif
+stop
+@enduml

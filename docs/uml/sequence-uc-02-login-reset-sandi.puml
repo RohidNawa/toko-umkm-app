@@ -1,0 +1,95 @@
+@startuml
+title Sequence Diagram UC-02: Login & Reset Kata Sandi
+
+autonumber
+actor "Pengguna" as UserActor
+boundary "Auth View\n(Blade)" as View
+control "AuthController" as Ctrl
+control "LoginRequest &\nRateLimiter" as Limiter
+entity "User\n(Eloquent Model)" as User
+control "Mail Notification" as Mail
+database "MySQL" as DB
+
+UserActor -> View : Buka halaman /login
+
+alt Pilih alur: Login Akun
+    UserActor -> Ctrl : POST /login (email, password, remember)
+    activate Ctrl
+    Ctrl -> Limiter : ensureIsNotRateLimited() [maks. 5/menit]
+    activate Limiter
+
+    alt Melebihi batas percobaan
+        Limiter --> Ctrl : ThrottleException
+        Ctrl --> View : redirect()->back()->withErrors('Terlalu banyak percobaan')
+        View --> UserActor : Tampilkan peringatan rate limit
+    else Masih di bawah batas percobaan
+        Limiter -> User : where('email', $email)->first()
+        activate User
+        User -> DB : SELECT * FROM users WHERE email = ? LIMIT 1
+        DB --> User : data user / null
+        User --> Limiter : $user
+        deactivate User
+
+        alt User tidak ditemukan, sandi salah, atau is_active == false
+            Limiter -> Limiter : RateLimiter::hit($throttleKey)
+            Limiter --> Ctrl : ValidationException
+            Ctrl --> View : redirect()->back()->withErrors('Kredensial tidak valid')
+            View --> UserActor : Tampilkan pesan error login
+        else Kredensial valid & akun aktif
+            Limiter -> Limiter : RateLimiter::clear($throttleKey)
+            Limiter --> Ctrl : Auth::login($user, $remember)
+            deactivate Limiter
+            Ctrl -> Ctrl : $request->session()->regenerate()
+
+            alt Role == 'admin'
+                Ctrl --> View : redirect('/admin/dashboard')
+            else Role == 'seller'
+                Ctrl --> View : redirect('/seller/dashboard')
+            else Role == 'customer'
+                Ctrl --> View : redirect('/etalase')
+            end
+            View --> UserActor : Tampilkan halaman sesuai peran
+        end
+    end
+    deactivate Ctrl
+
+else Pilih alur: Lupa Kata Sandi
+    UserActor -> Ctrl : POST /forgot-password (email)
+    activate Ctrl
+    Ctrl -> Ctrl : validate(['email' => 'required|email'])
+    Ctrl -> DB : SELECT * FROM users WHERE email = ?
+    DB --> Ctrl : hasil cek email
+
+    alt Email terdaftar
+        Ctrl -> DB : INSERT INTO password_reset_tokens (email, token, created_at)
+        DB --> Ctrl : tersimpan
+        Ctrl -> Mail : sendResetLinkNotification($token)
+        activate Mail
+        Mail --> UserActor : Kirim email berisi tautan Reset Kata Sandi
+        deactivate Mail
+    end
+
+    Ctrl --> View : status('Jika email terdaftar, tautan reset telah dikirim')
+    View --> UserActor : Tampilkan pesan netral
+    deactivate Ctrl
+
+    UserActor -> Ctrl : POST /reset-password (token, email, password, confirmation)
+    activate Ctrl
+    Ctrl -> DB : Validasi token pada password_reset_tokens
+
+    alt Token valid & sandi baru cocok
+        Ctrl -> User : update(['password' => Hash::make($password)])
+        activate User
+        User -> DB : UPDATE users SET password = ?; DELETE FROM password_reset_tokens
+        DB --> User : updated
+        User --> Ctrl : true
+        deactivate User
+        Ctrl --> View : redirect('/login')->with('status', 'Sandi berhasil direset')
+        View --> UserActor : Arahkan ke halaman Login
+    else Token invalid atau kadaluwarsa
+        Ctrl --> View : redirect()->back()->withErrors('Token kadaluwarsa')
+        View --> UserActor : Tampilkan error token
+    end
+    deactivate Ctrl
+end
+@enduml

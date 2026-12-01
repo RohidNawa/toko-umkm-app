@@ -1,0 +1,54 @@
+@startuml
+title Sequence Diagram LAP-01: Lihat Dashboard KPI & Grafik Kinerja Toko
+
+autonumber
+actor "Pemilik Toko (Seller)" as Seller
+boundary "Seller Dashboard\nView (Blade + Chart.js)" as View
+control "Seller\\Dashboard\nController" as Ctrl
+control "StorePolicy" as Policy
+control "ReportService" as Svc
+entity "Order, ProductVariant\n& OrderItem" as Model
+database "MySQL" as DB
+
+Seller -> Ctrl : GET /seller/dashboard?period=today|7d|30d|month
+activate Ctrl
+Ctrl -> Policy : Middleware role:seller & authorize('manage', $store)
+activate Policy
+Policy --> Ctrl : authorized ($store->id)
+deactivate Policy
+
+Ctrl -> Svc : getSellerDashboardSummary($store->id, $period)
+activate Svc
+
+par Eksekusi query KPI & analitik toko
+    Svc -> Model : Hitung KPI periode terpilih (omzet bersih, total pesanan masuk, perlu proses, dikirim)
+    Model -> DB : SELECT COUNT(*), SUM(net_amount) FROM orders WHERE store_id=? AND created_at >= ?
+else
+    Svc -> Model : Hitung jumlah produk/varian stok <= low_stock_threshold
+    Model -> DB : SELECT COUNT(*) FROM product_variants JOIN products WHERE stock <= low_stock_threshold
+else
+    Svc -> Model : Agregasi tren pendapatan harian/bulanan
+    Model -> DB : SELECT DATE(created_at), SUM(net_amount) FROM orders WHERE status='completed' GROUP BY DATE
+else
+    Svc -> Model : Komposisi jumlah pesanan per status
+    Model -> DB : SELECT status, COUNT(*) FROM orders WHERE store_id=? GROUP BY status
+else
+    Svc -> Model : Query Top 5 produk terlaris toko
+    Model -> DB : SELECT product_id, SUM(qty) FROM order_items GROUP BY product_id ORDER BY SUM(qty) DESC LIMIT 5
+end
+
+Svc -> Svc : Format dataset menjadi struktur JSON untuk Chart.js\n(Line Chart tren penjualan & Donut Chart status)
+Svc --> Ctrl : $dashboardData
+deactivate Svc
+
+Ctrl --> View : view('seller.dashboard', compact('dashboardData'))
+deactivate Ctrl
+View --> Seller : Render KPI, Grafik Chart.js, Widget Stok Kritis, & Tabel Top 5 Produk
+
+alt Klik shortcut: Lihat Detail Stok Kritis
+    Seller -> View : Klik widget stok kritis (Lanjut ke sequence LAP-06)
+else Klik shortcut: Proses Pesanan Tertunda
+    Seller -> View : Klik badge pesanan perlu diproses (Lanjut ke sequence UC-28)
+else Selesai memantau
+end
+@enduml

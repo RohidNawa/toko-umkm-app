@@ -1,0 +1,36 @@
+@startuml
+title Activity Diagram LAP-11: Laporan Rekapitulasi Transaksi & Komisi Antar-Toko
+
+|Administrator Platform (Admin)|
+start
+:Buka menu "Laporan Platform -> Rekapitulasi Transaksi & Kinerja Antar-Toko";
+:Atur filter (Rentang Tanggal, Status Toko, Kota Toko);
+:Klik "Tampilkan Laporan";
+
+|Sistem TokoKita (ReportService)|
+:Verifikasi Middleware role:admin & validasi filter tanggal;
+if (Filter valid?) then (Tidak)
+    :Tampilkan pesan error rentang tanggal;
+    stop
+endif
+
+|Database MySQL|
+:Query stores LEFT JOIN orders (status = 'completed' dalam rentang tanggal)\nLEFT JOIN store_balance_ledgers (type = 'platform_fee');\nHitung per toko: jumlah produk aktif, jumlah pesanan selesai,\ntotal GMV toko, total komisi platform dari toko, dan rating rata-rata toko;
+:Urutkan toko berdasarkan GMV tertinggi (DESC);
+
+|Sistem TokoKita (ReportService)|
+if (Data toko tersedia?) then (Tidak)
+    :Tampilkan pesan tidak ada data transaksi toko sesuai filter;
+else (Ya)
+    :Hitung Grand Total GMV & Grand Total Komisi Platform;
+    :Siapkan dataset Top 10 Toko UMKM berdasarkan GMV untuk Grafik Bar (Chart.js);
+    :Render Grafik Perbandingan Top 10 Toko + Tabel Rekapitulasi Lintas Toko;
+endif
+
+|Administrator Platform (Admin)|
+if (Ingin ekspor?) then (Ya)
+    :Klik "Ekspor PDF" atau "Ekspor Excel" -> Lanjut ke UC-38;
+else (Tidak)
+endif
+stop
+@enduml

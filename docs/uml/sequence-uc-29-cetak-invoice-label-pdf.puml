@@ -1,0 +1,44 @@
+@startuml
+title Sequence Diagram UC-29: Cetak Invoice & Label Pengiriman PDF
+
+autonumber
+actor "Pemilik Toko (Seller)" as Seller
+boundary "Seller Order Detail\nView (Blade)" as View
+control "Seller\\OrderDocument\nController" as Ctrl
+control "OrderPolicy" as Policy
+entity "Order\n(Eloquent Model)" as Order
+participant "DomPDF\n(barryvdh/laravel-dompdf)" as Pdf
+database "MySQL" as DB
+
+Seller -> Ctrl : GET /seller/orders/{order}/print?type=invoice|label
+activate Ctrl
+Ctrl -> Policy : Middleware role:seller & authorize('manageBySeller', $order)
+activate Policy
+
+alt Otorisasi gagal (bukan pesanan milik toko seller)
+    Policy --> Ctrl : AuthorizationException
+    Ctrl --> View : abort(403)
+    View --> Seller : Tampilkan HTTP 403 Forbidden
+else Otorisasi valid
+    Policy --> Ctrl : authorized
+    deactivate Policy
+    Ctrl -> Order : $order->load(['items', 'store', 'shipment', 'user'])
+    Order -> DB : SELECT orders.*, order_items.*, stores.*, shipments.* WHERE id = ?
+    DB --> Order : $order
+
+    alt Jenis dokumen yang dipilih == 'invoice'
+        Ctrl -> Pdf : Pdf::loadView('pdf.seller-invoice', compact('order'))
+        activate Pdf
+        Pdf --> Ctrl : stream PDF "Invoice-{order_number}.pdf"
+        deactivate Pdf
+    else Jenis dokumen yang dipilih == 'label'
+        Ctrl -> Pdf : Pdf::loadView('pdf.shipping-label', compact('order'))->setPaper('a6')
+        activate Pdf
+        Pdf --> Ctrl : stream PDF "Label-{order_number}.pdf"
+        deactivate Pdf
+    end
+
+    Ctrl --> Seller : Buka tab preview / unduh PDF untuk dicetak pada paket
+end
+deactivate Ctrl
+@enduml

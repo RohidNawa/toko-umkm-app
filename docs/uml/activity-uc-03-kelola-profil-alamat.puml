@@ -1,0 +1,69 @@
+@startuml
+title Activity Diagram UC-03: Kelola Profil & Multi-Alamat Pengiriman
+
+|Pembeli (Customer)|
+start
+:Buka menu "Profil & Alamat Saya";
+
+|Sistem TokoKita|
+:Periksa autentikasi sesi pengguna;
+|Database MySQL|
+:Ambil data profil user & daftar user_addresses;
+|Sistem TokoKita|
+:Tampilkan tab Profil Pribadi & Daftar Alamat;
+
+|Pembeli (Customer)|
+if (Pilih tindakan?) then (Perbarui Profil)
+    :Ubah Nama Lengkap, Nomor HP,\natau unggah Foto Profil;
+    :Klik "Simpan Profil";
+    |Sistem TokoKita|
+    :Validasi input & tipe/ukuran berkas foto (maks. 2 MB);
+    if (Valid?) then (Ya)
+        if (Ada foto baru?) then (Ya)
+            :Simpan foto ke storage/app/public/avatars\n& hapus foto lama;
+        endif
+        |Database MySQL|
+        :Update record pada tabel users;
+        |Sistem TokoKita|
+        :Tampilkan notifikasi "Profil berhasil diperbarui";
+    else (Tidak)
+        :Tampilkan pesan error validasi;
+    endif
+    stop
+else (Kelola Multi-Alamat)
+    if (Aksi alamat?) then (Tambah / Edit Alamat)
+        :Isi Label Alamat, Nama Penerima, No. HP,\nProvinsi, Kota/Kabupaten, Kecamatan, Kode Pos, Detail Alamat,\nserta centang "Jadikan Alamat Utama";
+        |Sistem TokoKita|
+        :Validasi seluruh kolom alamat & wilayah tujuan;
+        if (Valid?) then (Ya)
+            |Database MySQL|
+            :Mulai DB::transaction();
+            if (Ditandai Alamat Utama?) then (Ya)
+                :Set is_default = false pada alamat user lainnya;
+            endif
+            :Simpan/perbarui record di tabel user_addresses;
+            :Commit transaksi;
+            |Sistem TokoKita|
+            :Tampilkan notifikasi alamat tersimpan;
+        else (Tidak)
+            :Tampilkan error validasi form alamat;
+        endif
+    elseif (Set Alamat Utama) then
+        :Klik "Jadikan Utama" pada salah satu alamat;
+        |Database MySQL|
+        :DB::transaction(): reset is_default = false,\nlalu set is_default = true pada alamat terpilih;
+        |Sistem TokoKita|
+        :Perbarui tampilan penanda alamat utama;
+    else (Hapus Alamat)
+        :Klik "Hapus" & konfirmasi;
+        |Database MySQL|
+        :Hapus alamat dari tabel user_addresses;
+        if (Alamat yang dihapus adalah alamat utama?) then (Ya)
+            :Promosikan alamat tersisa terbaru menjadi is_default = true;
+        endif
+        |Sistem TokoKita|
+        :Tampilkan notifikasi alamat dihapus;
+    endif
+    stop
+endif
+@enduml
