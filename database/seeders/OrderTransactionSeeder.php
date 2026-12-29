@@ -11,7 +11,10 @@ class OrderTransactionSeeder extends Seeder
     {
         $now = now();
         $adminId = DB::table('users')->where('role', 'admin')->value('id');
-        $customers = DB::table('users')->where('role', 'customer')->get();
+        $customers = DB::table('users')
+            ->where('role', 'customer')
+            ->whereIn('id', DB::table('user_addresses')->select('user_id'))
+            ->get();
         $stores = DB::table('stores')->where('status', 'approved')->get();
         $couriers = DB::table('couriers')->get();
         $commissionRate = 2.5;
