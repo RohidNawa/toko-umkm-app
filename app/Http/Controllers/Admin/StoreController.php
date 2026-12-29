@@ -4,13 +4,17 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Store;
+use App\Services\StoreService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
 class StoreController extends Controller
 {
+    public function __construct(
+        private readonly StoreService $storeService
+    ) {}
+
     /**
      * Display a listing of UMKM stores filtered by approval status.
      */
@@ -40,16 +44,7 @@ class StoreController extends Controller
      */
     public function approve(Store $store): RedirectResponse
     {
-        DB::transaction(function () use ($store): void {
-            $store->update([
-                'status' => 'approved',
-                'verified_at' => now(),
-                'is_open' => true,
-                'rejection_reason' => null,
-            ]);
-
-            $store->owner()->update(['role' => 'seller']);
-        });
+        $this->storeService->approve($store);
 
         return redirect()->back()->with('success', 'Toko UMKM berhasil disetujui.');
     }
@@ -60,11 +55,7 @@ class StoreController extends Controller
     public function reject(Request $request, Store $store): RedirectResponse
     {
         $validated = $request->validate(['rejection_reason' => ['required', 'string', 'max:1000']]);
-        $store->update([
-            'status' => 'rejected',
-            'is_open' => false,
-            'rejection_reason' => $validated['rejection_reason'],
-        ]);
+        $this->storeService->reject($store, $validated['rejection_reason']);
 
         return redirect()->back()->with('success', 'Pengajuan toko ditolak.');
     }
@@ -75,11 +66,7 @@ class StoreController extends Controller
     public function suspend(Request $request, Store $store): RedirectResponse
     {
         $validated = $request->validate(['suspension_reason' => ['required', 'string', 'max:1000']]);
-        $store->update([
-            'status' => 'suspended',
-            'is_open' => false,
-            'suspension_reason' => $validated['suspension_reason'],
-        ]);
+        $this->storeService->suspend($store, $validated['suspension_reason']);
 
         return redirect()->back()->with('warning', 'Toko telah ditangguhkan.');
     }
@@ -89,10 +76,7 @@ class StoreController extends Controller
      */
     public function unsuspend(Store $store): RedirectResponse
     {
-        $store->update([
-            'status' => 'approved',
-            'suspension_reason' => null,
-        ]);
+        $this->storeService->unsuspend($store);
 
         return redirect()->back()->with('success', 'Toko berhasil diaktifkan kembali.');
     }

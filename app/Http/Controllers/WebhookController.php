@@ -3,24 +3,27 @@
 namespace App\Http\Controllers;
 
 use App\Models\PaymentGroup;
+use App\Services\PaymentService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class WebhookController extends Controller
 {
+    public function __construct(
+        private readonly PaymentService $paymentService
+    ) {}
+
     /**
      * Handle asynchronous payment notification callbacks from Midtrans Sandbox.
      */
     public function handleMidtrans(Request $request): JsonResponse
     {
-        $serverKey = (string) config('services.midtrans.server_key', env('MIDTRANS_SERVER_KEY'));
         $orderId = (string) $request->input('order_id');
         $statusCode = (string) $request->input('status_code');
         $grossAmount = (string) $request->input('gross_amount');
         $signatureKey = (string) $request->input('signature_key');
 
-        $expectedSignature = hash('sha512', $orderId.$statusCode.$grossAmount.$serverKey);
-        if (! hash_equals($expectedSignature, $signatureKey)) {
+        if (! $this->paymentService->verifyMidtransSignature($orderId, $statusCode, $grossAmount, $signatureKey)) {
             return response()->json(['message' => 'Invalid signature'], 403);
         }
 

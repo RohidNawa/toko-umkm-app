@@ -6,14 +6,17 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Seller\AdjustStockRequest;
 use App\Http\Requests\Seller\RestockVariantRequest;
 use App\Models\ProductVariant;
-use App\Models\StockMovement;
+use App\Services\StockService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
 class StockController extends Controller
 {
+    public function __construct(
+        private readonly StockService $stockService
+    ) {}
+
     /**
      * Display the seller's stock levels and low-stock indicators.
      */
@@ -37,23 +40,7 @@ class StockController extends Controller
         $this->authorize('update', $variant->product);
         $data = $request->validated();
 
-        DB::transaction(function () use ($variant, $data): void {
-            $locked = ProductVariant::lockForUpdate()->findOrFail($variant->id);
-            $before = $locked->stock;
-            $after = $before + (int) $data['qty'];
-            $locked->update(['stock' => $after]);
-
-            StockMovement::create([
-                'product_variant_id' => $locked->id,
-                'store_id' => $variant->product->store_id,
-                'movement_type' => 'restock',
-                'qty_change' => (int) $data['qty'],
-                'stock_before' => $before,
-                'stock_after' => $after,
-                'reference_type' => 'Manual',
-                'notes' => $data['notes'] ?? 'Restock manual toko',
-            ]);
-        });
+        $this->stockService->restock($variant, (int) $data['qty'], $data['notes'] ?? null);
 
         return redirect()->back()->with('success', 'Stok berhasil ditambahkan.');
     }
@@ -66,23 +53,7 @@ class StockController extends Controller
         $this->authorize('update', $variant->product);
         $data = $request->validated();
 
-        DB::transaction(function () use ($variant, $data): void {
-            $locked = ProductVariant::lockForUpdate()->findOrFail($variant->id);
-            $before = $locked->stock;
-            $after = (int) $data['new_stock'];
-            $locked->update(['stock' => $after]);
-
-            StockMovement::create([
-                'product_variant_id' => $locked->id,
-                'store_id' => $variant->product->store_id,
-                'movement_type' => 'adjustment',
-                'qty_change' => $after - $before,
-                'stock_before' => $before,
-                'stock_after' => $after,
-                'reference_type' => 'Manual',
-                'notes' => $data['reason'],
-            ]);
-        });
+        $this->stockService->adjust($variant, (int) $data['new_stock'], $data['reason']);
 
         return redirect()->back()->with('success', 'Penyesuaian stok berhasil dicatat.');
     }

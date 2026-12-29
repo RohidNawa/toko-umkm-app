@@ -4,16 +4,20 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Payment;
-use App\Models\Store;
-use App\Models\StoreBalanceLedger;
 use App\Models\Withdrawal;
+use App\Services\PaymentService;
+use App\Services\WithdrawalService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
 class FinanceController extends Controller
 {
+    public function __construct(
+        private readonly PaymentService $paymentService,
+        private readonly WithdrawalService $withdrawalService
+    ) {}
+
     /**
      * Display pending manual bank transfer proofs awaiting Admin verification.
      */
@@ -32,36 +36,7 @@ class FinanceController extends Controller
      */
     public function approveManualPayment(Request $request, Payment $payment): RedirectResponse
     {
-        DB::transaction(function () use ($request, $payment): void {
-            $payment->update([
-                'status' => 'paid',
-                'verified_by' => $request->user()->id,
-                'paid_at' => now(),
-            ]);
-
-            $group = $payment->paymentGroup;
-            $group->update(['status' => 'paid']);
-
-            foreach ($group->orders as $order) {
-                $order->update(['status' => 'paid']);
-                $order->statusHistories()->create([
-                    'status' => 'paid',
-                    'actor_type' => 'admin',
-                    'note' => 'Pembayaran manual diverifikasi Admin.',
-                ]);
-
-                $gross = (float) $order->subtotal + (float) $order->shipping_cost;
-                Store::where('id', $order->store_id)->increment('pending_balance', $gross);
-                StoreBalanceLedger::create([
-                    'store_id' => $order->store_id,
-                    'order_id' => $order->id,
-                    'type' => 'escrow_in',
-                    'balance_type' => 'pending',
-                    'amount' => $gross,
-                    'description' => "Dana tertahan pesanan {$order->order_number}",
-                ]);
-            }
-        });
+        $this->paymentService->approveManualPayment($payment, $request->user()->id);
 
         return redirect()->back()->with('success', 'Pembayaran manual berhasil diverifikasi lunas.');
     }
@@ -72,10 +47,7 @@ class FinanceController extends Controller
     public function rejectManualPayment(Request $request, Payment $payment): RedirectResponse
     {
         $validated = $request->validate(['rejection_reason' => ['required', 'string', 'max:500']]);
-        $payment->update([
-            'status' => 'rejected',
-            'rejection_reason' => $validated['rejection_reason'],
-        ]);
+        $this->paymentService->rejectManualPayment($payment, $validated['rejection_reason']);
 
         return redirect()->back()->with('warning', 'Bukti pembayaran manual ditolak.');
     }
@@ -108,25 +80,7 @@ class FinanceController extends Controller
             ? $request->file('proof_file')->store('withdrawals/proofs', 'public')
             : null;
 
-        DB::transaction(function () use ($request, $withdrawal, $validated, $proofPath): void {
-            $locked = Withdrawal::lockForUpdate()->findOrFail($withdrawal->id);
-            $locked->update([
-                'status' => 'completed',
-                'reference_number' => $validated['reference_number'],
-                'proof_path' => $proofPath,
-                'processed_by' => $request->user()->id,
-                'processed_at' => now(),
-            ]);
-
-            StoreBalanceLedger::create([
-                'store_id' => $locked->store_id,
-                'withdrawal_id' => $locked->id,
-                'type' => 'withdrawal_completed',
-                'balance_type' => 'available',
-                'amount' => 0,
-                'description' => "Payout selesai (Ref: {$validated['reference_number']})",
-            ]);
-        });
+        $this->withdrawalService->completeWithdrawal($withdrawal, $validated, $request->user()->id, $proofPath);
 
         return redirect()->back()->with('success', 'Pencairan dana berhasil diselesaikan.');
     }
@@ -138,28 +92,7 @@ class FinanceController extends Controller
     {
         $validated = $request->validate(['rejection_reason' => ['required', 'string', 'max:500']]);
 
-        DB::transaction(function () use ($request, $withdrawal, $validated): void {
-            $locked = Withdrawal::lockForUpdate()->findOrFail($withdrawal->id);
-            $store = Store::lockForUpdate()->findOrFail($locked->store_id);
-
-            $locked->update([
-                'status' => 'rejected',
-                'rejection_reason' => $validated['rejection_reason'],
-                'processed_by' => $request->user()->id,
-                'processed_at' => now(),
-            ]);
-
-            $store->increment('available_balance', (float) $locked->amount);
-
-            StoreBalanceLedger::create([
-                'store_id' => $locked->store_id,
-                'withdrawal_id' => $locked->id,
-                'type' => 'withdrawal_refund',
-                'balance_type' => 'available',
-                'amount' => $locked->amount,
-                'description' => "Pengembalian saldo payout ditolak: {$validated['rejection_reason']}",
-            ]);
-        });
+        $this->withdrawalService->rejectWithdrawal($withdrawal, $validated['rejection_reason'], $request->user()->id);
 
         return redirect()->back()->with('warning', 'Pengajuan payout ditolak dan saldo dikembalikan ke toko.');
     }

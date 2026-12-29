@@ -6,13 +6,18 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Customer\AddToCartRequest;
 use App\Models\Cart;
 use App\Models\CartItem;
-use App\Models\ProductVariant;
+use App\Services\CartService;
+use DomainException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 class CartController extends Controller
 {
+    public function __construct(
+        private readonly CartService $cartService
+    ) {}
+
     /**
      * Display the customer's multi-store shopping cart.
      */
@@ -29,30 +34,15 @@ class CartController extends Controller
      */
     public function store(AddToCartRequest $request): RedirectResponse
     {
-        $user = $request->user();
-        $variant = ProductVariant::with('product.store')->findOrFail($request->integer('product_variant_id'));
-        $store = $variant->product->store;
-
-        if ($store->user_id === $user->id) {
-            return redirect()->back()->withErrors('Anda tidak dapat membeli produk dari toko sendiri.');
+        try {
+            $this->cartService->addItem(
+                $request->user(),
+                $request->integer('product_variant_id'),
+                $request->integer('qty')
+            );
+        } catch (DomainException $e) {
+            return redirect()->back()->withErrors($e->getMessage());
         }
-
-        if (! $store->isOpenForCheckout() || $variant->product->status !== 'active' || ! $variant->is_active) {
-            return redirect()->back()->withErrors('Produk atau toko sedang tidak melayani pembelian.');
-        }
-
-        $cart = Cart::firstOrCreate(['user_id' => $user->id]);
-        $existing = $cart->items()->where('product_variant_id', $variant->id)->first();
-        $newQty = ($existing?->qty ?? 0) + $request->integer('qty');
-
-        if ($newQty > $variant->stock) {
-            return redirect()->back()->withErrors('Stok varian produk tidak mencukupi.');
-        }
-
-        $cart->items()->updateOrCreate(
-            ['product_variant_id' => $variant->id],
-            ['qty' => $newQty, 'is_selected' => true]
-        );
 
         return redirect()->back()->with('success', 'Produk berhasil ditambahkan ke keranjang.');
     }
@@ -65,11 +55,12 @@ class CartController extends Controller
         $this->authorize('manage', $cartItem);
 
         $validated = $request->validate(['qty' => ['required', 'integer', 'min:1']]);
-        if ($validated['qty'] > $cartItem->variant->stock) {
-            return redirect()->back()->withErrors('Jumlah melebihi stok tersedia.');
-        }
 
-        $cartItem->update(['qty' => $validated['qty']]);
+        try {
+            $this->cartService->updateItemQty($cartItem, (int) $validated['qty']);
+        } catch (DomainException $e) {
+            return redirect()->back()->withErrors($e->getMessage());
+        }
 
         return redirect()->back()->with('success', 'Kuantitas keranjang diperbarui.');
     }
@@ -80,7 +71,7 @@ class CartController extends Controller
     public function toggleSelect(CartItem $cartItem): RedirectResponse
     {
         $this->authorize('manage', $cartItem);
-        $cartItem->update(['is_selected' => ! $cartItem->is_selected]);
+        $this->cartService->toggleSelect($cartItem);
 
         return redirect()->back();
     }

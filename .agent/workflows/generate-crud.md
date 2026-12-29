@@ -39,19 +39,24 @@ Gunakan workflow ini dengan memberikan **nama entitas** (misal: `PromoBanner`, `
 5. **Buat Policy Otorisasi (`app/Policies/<Entity>Policy.php`) & Daftarkan:**
    - Jika entitas terikat kepemilikan `user_id` atau `store_id`, buat `<Entity>Policy` dengan *method* `view`, `update`, `delete` dan daftarkan di `app/Providers/AuthServiceProvider.php`.
 
-6. **Buat Resource Controller (`app/Http/Controllers/<Role>/<Entity>Controller.php`):**
-   - Implementasikan 7 *method* standar resource (`index`, `create`, `store`, `show`, `edit`, `update`, `destroy`) sesuai kebutuhan, lengkap dengan PHPDoc, *type hint* return (`View`, `RedirectResponse`), `$this->authorize(...)` bila memakai Policy, `DB::transaction(...)` untuk operasi multi-tabel, dan pesan flash `->with('success', '...')`.
+6. **Buat Service Class (`app/Services/<Entity>Service.php`) jika ada Logika Bisnis / Transaksi Multi-Tabel:**
+   - Untuk operasi yang melibatkan validasi aturan bisnis, mutasi multi-tabel, *locking* (`lockForUpdate()`), atau `DB::transaction(...)`, tempatkan seluruh logika bisnis di `app/Services/<Entity>Service.php` (bukan di dalam Controller).
+   - Suntikkan (`constructor injection`) Service class tersebut ke Controller terkait.
 
-7. **Daftarkan Route di `routes/web.php`:**
+7. **Buat Resource Controller (`app/Http/Controllers/<Role>/<Entity>Controller.php`):**
+   - Implementasikan 7 *method* standar resource (`index`, `create`, `store`, `show`, `edit`, `update`, `destroy`) sesuai kebutuhan, lengkap dengan PHPDoc, *type hint* return (`View`, `RedirectResponse`), `$this->authorize(...)` bila memakai Policy, dan pesan flash `->with('success', '...')`.
+   - Jaga agar Controller tetap tipis (*thin controller*): hanya menerima *request*, memanggil otorisasi, mendelegasikan logika bisnis ke `<Entity>Service`, dan mengembalikan *view* atau *redirect*.
+
+8. **Daftarkan Route di `routes/web.php`:**
    - Tambahkan `Route::resource('<kebab-plural>', <Role><Entity>Controller::class);` di dalam grup middleware peran yang sesuai (`auth`, `verified`, `role:admin|seller|customer`).
    - Tambahkan tautan menu baru pada sidebar atau navigasi di `resources/views/layouts/app.blade.php` menggunakan `request()->routeIs(...)` untuk penanda aktif.
 
-8. **Buat 4 Halaman Blade CRUD (`resources/views/<role>/<kebab-plural>/`):**
+9. **Buat 4 Halaman Blade CRUD (`resources/views/<role>/<kebab-plural>/`):**
    - Buat `index.blade.php`, `create.blade.php`, `edit.blade.php`, dan `show.blade.php`.
    - Seluruh halaman **wajib** menggunakan `@extends('layouts.app')`, `@section('title', ...)`, `@section('header')`, dan `@section('content')`.
    - Gunakan komponen Tailwind CSS yang konsisten dengan proyek (`bg-white rounded-xl border border-slate-200`, tabel `divide-y divide-slate-200`, tombol `bg-emerald-600` untuk Seller/Customer atau `bg-indigo-600` untuk Admin, serta `@csrf` dan `@method('PUT'/'DELETE')`).
 
-9. **Verifikasi Akhir:**
-   - Jalankan `php -l` pada seluruh file PHP baru (`Model`, `FormRequest`, `Policy`, `Controller`, `Migration`, `routes/web.php`).
+10. **Verifikasi Akhir:**
+   - Jalankan `php -l` pada seluruh file PHP baru (`Model`, `FormRequest`, `Policy`, `Service`, `Controller`, `Migration`, `routes/web.php`).
    - Jalankan `php artisan route:list --path=<kebab-plural>` untuk memastikan seluruh route terdaftar.
    - Jalankan `npm run build` agar kelas Tailwind CSS baru terkompilasi, dan uji `php artisan migrate` bila database lokal siap.

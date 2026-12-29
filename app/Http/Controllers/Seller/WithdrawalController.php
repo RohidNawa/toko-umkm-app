@@ -4,16 +4,17 @@ namespace App\Http\Controllers\Seller;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Seller\StoreWithdrawalRequest;
-use App\Models\Store;
-use App\Models\StoreBalanceLedger;
-use App\Models\Withdrawal;
+use App\Services\WithdrawalService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
 class WithdrawalController extends Controller
 {
+    public function __construct(
+        private readonly WithdrawalService $withdrawalService
+    ) {}
+
     /**
      * Display store balance summary and withdrawal request history.
      */
@@ -45,37 +46,8 @@ class WithdrawalController extends Controller
     {
         $store = $request->user()->store;
         $this->authorize('manage', $store);
-        $data = $request->validated();
 
-        DB::transaction(function () use ($store, $data): void {
-            $lockedStore = Store::lockForUpdate()->findOrFail($store->id);
-            $amount = (float) $data['amount'];
-
-            if ((float) $lockedStore->available_balance < $amount) {
-                abort(422, 'Saldo dapat ditarik tidak mencukupi.');
-            }
-
-            $lockedStore->decrement('available_balance', $amount);
-
-            $withdrawal = Withdrawal::create([
-                'store_id' => $lockedStore->id,
-                'amount' => $amount,
-                'bank_name' => $lockedStore->bank_name,
-                'account_number' => $lockedStore->account_number,
-                'account_holder' => $lockedStore->account_holder,
-                'status' => 'pending',
-                'notes' => $data['notes'] ?? null,
-            ]);
-
-            StoreBalanceLedger::create([
-                'store_id' => $lockedStore->id,
-                'withdrawal_id' => $withdrawal->id,
-                'type' => 'withdrawal_hold',
-                'balance_type' => 'available',
-                'amount' => -$amount,
-                'description' => 'Penahanan dana pengajuan penarikan saldo',
-            ]);
-        });
+        $this->withdrawalService->requestWithdrawal($store, $request->validated());
 
         return redirect()->route('seller.withdrawals.index')
             ->with('success', 'Pengajuan penarikan dana berhasil dikirim.');
